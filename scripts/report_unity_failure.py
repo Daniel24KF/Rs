@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Expose bounded, redacted diagnostic text through private Actions annotations."""
 import argparse
+import os
 from pathlib import Path
 import re
 from export_project import redact
@@ -70,6 +71,9 @@ def emit(prefix, message):
 
 
 def main():
+    if os.environ.get('RF_PRIVATE_DIAGNOSTICS', 'true') != 'true':
+        print('::error::Unity build failed. Recovered source/log excerpts are suppressed in public Actions.')
+        return
     parser = argparse.ArgumentParser()
     parser.add_argument('log', type=Path)
     args = parser.parse_args()

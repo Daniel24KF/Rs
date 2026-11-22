@@ -15,7 +15,7 @@ permissions:
   actions: read
 jobs:
   activation:
-    if: inputs.inspect_run_id == '' && github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: inputs.inspect_run_id == '' && github.event.repository.private == true && contains(fromJSON('["Daniel24KF/Rs","rajaDevs/rs2"]'), github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -53,7 +53,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
   inspect:
-    if: inputs.inspect_run_id != '' && github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: inputs.inspect_run_id != '' && github.event.repository.private == true && contains(fromJSON('["Daniel24KF/Rs","rajaDevs/rs2"]'), github.repository)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -66,7 +66,7 @@ jobs:
           name: private-port-diagnostics-1
           path: work/diagnostics
           github-token: ${{ github.token }}
-          repository: Daniel24KF/Rs
+          repository: ${{ github.repository }}
           run-id: ${{ inputs.inspect_run_id }}
       - name: Report bounded private diagnostic excerpts
         run: python3 scripts/inspect_build_diagnostics.py work/diagnostics

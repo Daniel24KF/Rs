@@ -63,13 +63,25 @@ class UnityInstallationCacheTests(unittest.TestCase):
             self.assertIn("key: ravenfield-unity-library-v1-${{ hashFiles('scripts/**') }}", step)
             self.assertNotIn('work/project/Library', step)
         self.assertIn('restore-keys: ravenfield-unity-library-v1-', restore)
-        self.assertIn("if: always() && steps.unity_library.outputs.cache-hit != 'true'", save)
+        self.assertIn("if: always() && github.event.repository.private == true && steps.unity_library.outputs.cache-hit != 'true'", save)
         self.assertLess(self.workflow.index('- name: Restore private Android import Library'),
                         self.workflow.index('- name: Compile ARM64'))
         self.assertLess(self.workflow.index('- name: Retry once only'),
                         self.workflow.index('- name: Save private Android import Library'))
         self.assertLess(self.workflow.index('- name: Save private Android import Library'),
                         self.workflow.index('- name: Release workflow-owned swap'))
+
+    def test_public_runs_never_store_game_derived_outputs(self):
+        for name in ('Restore private Android import Library',
+                     'Save private Android import Library even after build failure',
+                     'Upload APK to authenticated private Actions storage only',
+                     'Upload private diagnostics (no assets or license files)'):
+            with self.subTest(step=name):
+                self.assertIn('github.event.repository.private == true', self.step(name))
+        self.assertIn('RF_PRIVATE_DIAGNOSTICS: ${{ github.event.repository.private }}', self.workflow)
+        self.assertIn('workflow_dispatch:', self.workflow)
+        self.assertNotIn('pull_request:', self.workflow)
+        self.assertNotIn('  push:', self.workflow)
 
     def test_complete_android_tools_required_before_save(self):
         validate = self.step('Validate installed host Editor')

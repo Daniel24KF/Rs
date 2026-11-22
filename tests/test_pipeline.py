@@ -18,8 +18,9 @@ from validate_archive import validate
 
 
 class WorkflowGuardTests(unittest.TestCase):
-    def test_workflows_require_exact_private_repository(self):
-        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'"
+    def test_build_allows_public_but_sensitive_utility_remains_private(self):
+        allowed = "contains(fromJSON('[\"Daniel24KF/Rs\",\"rajaDevs/rs2\"]'), github.repository)"
+        expected = 'if: github.event.repository.private == true && ' + allowed
         for name in ('build-apk.yml', 'request-activation.yml'):
             with self.subTest(workflow=name):
                 text = (ROOT / '.github/workflows' / name).read_text()
@@ -35,14 +36,17 @@ class WorkflowGuardTests(unittest.TestCase):
                     self.assertNotIn('docker run', inspect)
                     self.assertNotIn('secrets.', inspect)
                 else:
-                    self.assertEqual(job_guards, [expected])
+                    self.assertEqual(job_guards, ['if: ' + allowed])
+                    self.assertNotIn('Repository is not private', text)
+                    self.assertNotIn('gh api "repos/$GITHUB_REPOSITORY"', text)
+                    self.assertNotIn('https://filebin.net/', text)
                 self.assertNotIn('rf-mobile-private', text)
 
     def test_host_build_and_retry_use_editor_output(self):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertNotIn('game-ci/unity-builder', text)
         self.assertEqual(set(re.findall(r'secrets\.([A-Z_]+)', text)),
-                         {'UNITY_USERNAME', 'UNITY_PASSWORD'})
+                         {'UNITY_USERNAME', 'UNITY_PASSWORD', 'GAME_ARCHIVE_URL'})
         self.assertEqual(text.count('run: bash scripts/build_android.sh'), 2)
         self.assertEqual(text.count('UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}'), 3)
         self.assertIn('run: bash scripts/build_android.sh logs/unity-first.log', text)

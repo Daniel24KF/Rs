@@ -98,13 +98,15 @@ def main():
                 stream.seek(max(0, log.stat().st_size - 4096))
                 tail = stream.read(4096).decode('utf-8', errors='replace')
         message = redact(f'{type(error).__name__}: {error}')[:5000]
+        if os.environ.get('RF_PRIVATE_DIAGNOSTICS', 'true') != 'true':
+            message = 'Asset export failed; recovered log details are suppressed in public Actions.'
         tail = redact(tail)
         Path('logs').mkdir(exist_ok=True)
         Path('logs/export-failure.json').write_text(json.dumps({'error': message, 'diagnostic_tail': tail}, indent=2) + '\n')
         def annotation(text):
             return text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
         print('::error::AssetRipper export failed: ' + annotation(message))
-        if tail:
+        if tail and os.environ.get('RF_PRIVATE_DIAGNOSTICS', 'true') == 'true':
             print('::error::AssetRipper diagnostic tail: ' + annotation(tail))
         return 1
     return 0

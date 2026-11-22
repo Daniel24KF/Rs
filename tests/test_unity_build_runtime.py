@@ -62,6 +62,13 @@ class UnityBuildRuntimeTests(unittest.TestCase):
             self.assertEqual(result.returncode, 7, result.stderr)
             self.assertIn('fake Unity progress', result.stdout)
             self.assertIn('launcher progress', result.stdout)
+            env['RF_PRIVATE_DIAGNOSTICS'] = 'false'
+            public = subprocess.run(['bash', 'scripts/build_android.sh', str(root / 'public.log')],
+                                    cwd=ROOT, env=env, capture_output=True, text=True, timeout=15)
+            self.assertEqual(public.returncode, 7, public.stderr)
+            self.assertNotIn('fake Unity progress', public.stdout)
+            self.assertNotIn('launcher progress', public.stdout)
+            self.assertIn('suppressed in public Actions', public.stdout)
 
     def test_cold_build_and_job_time_limits(self):
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()

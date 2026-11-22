@@ -20,7 +20,12 @@ export ANDROID_NDK_ROOT="$android/NDK" JAVA_HOME="$android/OpenJDK"
 : > "$log.launcher.log"
 unity_pid=''
 tail_pid=''
+monitor_pid=''
 cleanup() {
+  if [[ -n "$monitor_pid" ]]; then
+    kill "$monitor_pid" 2>/dev/null || true
+    wait "$monitor_pid" 2>/dev/null || true
+  fi
   if [[ -n "$tail_pid" ]]; then
     kill "$tail_pid" 2>/dev/null || true
     wait "$tail_pid" 2>/dev/null || true
@@ -35,23 +40,36 @@ terminate() {
 }
 trap cleanup EXIT
 trap terminate INT TERM
+python3 "$script_dir/monitor_build.py" --pid "$$" --log "$log" --log logs/gradle.log &
+monitor_pid=$!
 "$UNITY_EDITOR_PATH" -batchmode -quit -nographics -noaudio \
   -projectPath "$workspace/unity_project" \
   -buildTarget Android \
   -executeMethod RFMobile.Editor.MobileBuild.Build \
   -logFile "$log" > "$log.launcher.log" 2>&1 &
 unity_pid=$!
-tail --pid="$unity_pid" -n +1 -F "$log" "$log.launcher.log" &
-tail_pid=$!
+if [[ "${RF_PRIVATE_DIAGNOSTICS:-true}" == true ]]; then
+  tail --pid="$unity_pid" -n +1 -F "$log" "$log.launcher.log" &
+  tail_pid=$!
+else
+  echo 'Unity is running; recovered game logs are suppressed in public Actions.'
+fi
 status=0
 wait "$unity_pid" || status=$?
+unity_pid=''
 # GNU tail drains the final lines and exits when Unity is gone.
-wait "$tail_pid" || true
+if [[ -n "$tail_pid" ]]; then wait "$tail_pid" || true; fi
 tail_pid=''
 if (( status != 0 )); then
   python3 scripts/report_unity_failure.py "$log" || true
   if [[ -s "$log.launcher.log" ]]; then
     python3 scripts/report_unity_failure.py "$log.launcher.log" || true
+  fi
+fi
+if (( status == 0 )) && [[ "${RF_EXPORT_GRADLE:-false}" == true ]]; then
+  bash "$script_dir/package_android.sh" || status=$?
+  if (( status != 0 )) && [[ -s logs/gradle.log ]]; then
+    python3 "$script_dir/report_unity_failure.py" logs/gradle.log || true
   fi
 fi
 exit "$status"

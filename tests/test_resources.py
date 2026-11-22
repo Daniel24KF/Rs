@@ -62,8 +62,9 @@ class ResourcePreflightTests(unittest.TestCase):
 
     def test_workflow_exposes_preflight_failures_and_skips_false_build_failure(self):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
-        self.assertIn('::error::Cannot verify repository privacy', text)
-        self.assertIn('::error::Repository is not private', text)
+        self.assertNotIn('::error::Cannot verify repository privacy', text)
+        self.assertNotIn('::error::Repository is not private', text)
+        self.assertIn("contains(fromJSON('[\"Daniel24KF/Rs\",\"rajaDevs/rs2\"]'), github.repository)", text)
         self.assertIn('::notice::Unity credential configuration is present', text)
         self.assertLess(text.index('python3 scripts/check_runner_resources.py'),
                         text.index('- name: Install extraction tools'))
