@@ -16,6 +16,29 @@ class SteamDataTests(unittest.TestCase):
             self.assertFalse(data_only('namespace Steamworks { ' + declaration + ' }'))
         self.assertFalse(data_only('namespace Game { public struct Handle {} }'))
 
+    def test_managed_dto_codec_allowed_but_api_context_helper_rejected(self):
+        self.assertTrue(data_only('namespace Steamworks { public struct Detail { public string Name() { return InteropHelp.ByteArrayToStringUTF8(buffer); } } }'))
+        self.assertFalse(data_only('namespace Steamworks { public struct Detail { public void Run() { InteropHelp.TestIfAvailableClient(); } } }'))
+
+    def test_dependency_closure_avoids_unrelated_native_dependent_dtos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            sdk = root / 'Assets/Scripts/Steamworks.NET'
+            sdk.mkdir(parents=True)
+            (sdk / 'Details.cs').write_text(PREFIX + 'namespace Steamworks { public struct Details { public string Name() { return InteropHelp.ByteArrayToStringUTF8(buffer); } public byte[] buffer; } }' + SUFFIX)
+            unrelated = PREFIX + 'namespace Steamworks { public struct NetworkEvent { public NativeIdentity identity; } }' + SUFFIX
+            (sdk / 'NetworkEvent.cs').write_text(unrelated)
+            shim = root / 'Assets/Scripts/Mobile/SteamworksShim.cs'
+            shim.parent.mkdir(parents=True)
+            shim.write_text('namespace Steamworks { public class Shim { public Details details; } }')
+            kept, _ = preserve(root, root / 'report.json')
+            self.assertEqual(len(kept), 1)
+            self.assertEqual((sdk / 'NetworkEvent.cs').read_text(), unrelated)
+            codec = (sdk / 'RFMobileManagedInteropHelp.cs').read_text()
+            self.assertIn('Encoding.UTF8.GetString', codec)
+            self.assertNotIn('NativeMethods', codec)
+            self.assertFalse((shim.parent / 'RFMobileManagedInteropHelp.cs').exists())
+
     def test_duplicate_own_data_removed_not_api_or_other_data(self):
         text = 'namespace Steamworks { public struct AppId_t { public int Id; public int Hash() { return Id; } } public struct Other {} public static class SteamAPI {} }'
         updated, changed = remove_own_type(text, 'AppId_t')
