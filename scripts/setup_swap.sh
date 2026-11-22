@@ -6,11 +6,7 @@ if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_OS:-}" != Linux ]]; then
   exit 1
 fi
 : "${RUNNER_TEMP:?RUNNER_TEMP must identify the runner temporary directory}"
-size_gib="${RF_SWAP_SIZE_GIB:-16}"
-case "$size_gib" in
-  4|16) ;;
-  *) echo '::error::Only the 16 GiB export or 4 GiB build swap profiles are supported.'; exit 1 ;;
-esac
+size_gib=16
 size_bytes=$((size_gib * 1024 * 1024 * 1024))
 # Prefer a separately mounted /mnt when it has enough space. Otherwise account
 # explicitly for the file on the runner's normal temporary filesystem.

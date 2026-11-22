@@ -130,16 +130,12 @@ print(f'fixture 100000000000 0 {free} 1% /')
                 self.assertEqual(any(call[0] == 'dd' for call in calls), fallback == '1')
                 self.assertFalse((root / 'rf-mobile-build.swap').exists())  # mocks never allocate
 
-    def test_four_gib_build_profile_and_invalid_sizes(self):
+    def test_environment_cannot_reduce_required_swap_size(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             result, calls = self.run_setup(root, RF_SWAP_SIZE_GIB='4')
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn(['fallocate', '-l', str(4 * 1024**3), str(root / 'rf-mobile-build.swap')], calls)
-        with tempfile.TemporaryDirectory() as tmp:
-            result, calls = self.run_setup(Path(tmp), RF_SWAP_SIZE_GIB='not-a-size')
-            self.assertNotEqual(result.returncode, 0)
-            self.assertEqual(calls, [])
+            self.assertIn(['fallocate', '-l', str(16 * 1024**3), str(root / 'rf-mobile-build.swap')], calls)
 
     def test_rejects_non_actions_and_insufficient_storage_without_privileged_calls(self):
         for overrides in ({'GITHUB_ACTIONS': 'false'}, {'MOCK_FREE_GIB': '17'}):
@@ -181,7 +177,7 @@ class ConstrainedWorkflowTests(unittest.TestCase):
         script = (ROOT / 'scripts/setup_swap.sh').read_text()
         self.assertIn('swapon --show --bytes', script)
         self.assertIn('free -h', script)
-        self.assertIn("if: always() && (steps.swap.outcome == 'success' || steps.build_swap.outcome == 'success')", text)
+        self.assertIn("if: always() && steps.swap.outcome == 'success'", text)
 
 
 if __name__ == '__main__':
@@ -189,13 +185,11 @@ if __name__ == '__main__':
 
 
 class DiskPhaseTests(unittest.TestCase):
-    def test_export_and_cleanup_precede_unity_install_and_build_swap(self):
+    def test_export_and_cleanup_precede_unity_without_reducing_swap(self):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
-        self.assertLess(text.index('python3 scripts/cleanup_export_inputs.py'), text.index('- name: Reclaim export swap'))
-        self.assertLess(text.index('- name: Reclaim export swap'), text.index('uses: buildalon/unity-setup@v3'))
+        self.assertLess(text.index('python3 scripts/cleanup_export_inputs.py'), text.index('uses: buildalon/unity-setup@v3'))
         self.assertLess(text.index('run: python3 scripts/patch_project.py'), text.index('uses: buildalon/unity-setup@v3'))
-        phase = text.split('- name: Reclaim export swap', 1)[1].split('- name: Install host Unity', 1)[0]
-        self.assertIn("RF_SWAP_SIZE_GIB: '4'", phase)
-        self.assertLess(phase.index('sudo swapoff'), phase.index('sudo rm -f'))
-        self.assertIn('refusing to resize an active swap file', phase)
-        self.assertIn('steps.build_swap.outputs.swap_file || steps.swap.outputs.swap_file', text)
+        self.assertNotIn('build_swap', text)
+        self.assertNotIn('RF_SWAP_SIZE_GIB', text)
+        self.assertEqual(text.count('sudo swapoff'), 1)  # final cleanup only
+        self.assertIn('steps.swap.outputs.swap_file', text)

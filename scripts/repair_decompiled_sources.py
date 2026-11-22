@@ -11,6 +11,7 @@ from patch_project import code_mask
 
 ZIP = 'Assets/Scripts/Pathfinding.Ionic.Zip.Reduced/Pathfinding/Ionic/Zip/ZipFile.cs'
 TMP = 'Assets/Scripts/Unity.TextMeshPro/TMPro/TMP_InputField.cs'
+UNSAFE = 'Assets/Scripts/Unity.Burst.Unsafe/Unity/Burst/Unsafe.cs'
 EVENTS = ('ZipError', 'SaveProgress', 'ReadProgress', 'ExtractProgress', 'AddProgress')
 
 
@@ -27,6 +28,10 @@ def repair_zip(text):
             continue
         for match in re.finditer(r'\bthis\.' + name + r'\b(?!\s*[+-]=)', mask):
             edits.append((match.start(), match.end(), 'this.m_' + name))
+    # Inspected static factory assigns the new instance's delegate directly.
+    if re.search(r'\bEventHandler<ReadProgressEventArgs>\s+m_ReadProgress\s*;', mask):
+        for match in re.finditer(r'\bzipFile\.ReadProgress(?=\s*=\s*readProgress\s*;)', mask):
+            edits.append((match.start(), match.end(), 'zipFile.m_ReadProgress'))
     for start, end, replacement in sorted(edits, reverse=True):
         text = text[:start] + replacement + text[end:]
     return text, len(edits)
@@ -42,10 +47,32 @@ def repair_tmp(text):
     return (text[:match.start()] + 'Transform ICanvasElement.transform { get { return base.transform; } }' + text[match.end():], 1)
 
 
+def repair_unsafe(text):
+    # These exact signatures/bodies were inspected in run #16. Delegate to the
+    # official Unsafe implementation already used by neighboring wrapper methods.
+    shapes = (
+        (r'(public\s+unsafe\s+static\s+ref\s+T\s+AsRef<T>\(void\* source\)\s*\{\s*)return ref \*\(T\*\)source;',
+         'return ref System.Runtime.CompilerServices.Unsafe.AsRef<T>(source);'),
+        (r'(public\s+static\s+ref\s+T\s+AsRef<T>\(in T source\)\s*\{\s*)return ref source;',
+         'return ref System.Runtime.CompilerServices.Unsafe.AsRef(in source);'),
+        (r'(public\s+static\s+ref\s+T\s+Unbox<T>\(object box\) where T : struct\s*\{\s*)return ref \(T\)box;',
+         'return ref System.Runtime.CompilerServices.Unsafe.Unbox<T>(box);'),
+    )
+    count = 0
+    for pattern, replacement in shapes:
+        matches = list(re.finditer(pattern, code_mask(text)))
+        if len(matches) != 1:
+            continue
+        match = matches[0]
+        text = text[:match.start()] + text[match.start():match.end(1)] + replacement + text[match.end():]
+        count += 1
+    return text, count
+
+
 def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.json')):
     project = Path(project).resolve()
     changes = {}
-    for relative, operation in ((ZIP, repair_zip), (TMP, repair_tmp)):
+    for relative, operation in ((ZIP, repair_zip), (TMP, repair_tmp), (UNSAFE, repair_unsafe)):
         file = (project / relative).resolve()
         if not file.is_relative_to(project / 'Assets') or not file.is_file():
             continue
@@ -56,7 +83,7 @@ def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.j
             changes[relative] = count
     report = Path(report)
     report.parent.mkdir(parents=True, exist_ok=True)
-    report.write_text(json.dumps({'repairs': changes, 'note': 'Only inspected explicit event backing-field and ICanvasElement accessor shapes are repaired.'}, indent=2) + '\n')
+    report.write_text(json.dumps({'repairs': changes, 'note': 'Only inspected explicit event, ICanvasElement accessor, and Unsafe forwarding shapes are repaired.'}, indent=2) + '\n')
     print(f'Applied {sum(changes.values())} inspected decompiler syntax repairs.')
     return changes
 

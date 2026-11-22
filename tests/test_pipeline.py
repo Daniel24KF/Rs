@@ -102,7 +102,7 @@ class HostBuildTests(unittest.TestCase):
                                             cwd=root, env=env, text=True, capture_output=True)
                     self.assertEqual(result.returncode, status, result.stderr)
                     self.assertEqual(json.loads(capture.read_text()), [
-                        '-batchmode', '-quit', '-nographics',
+                        '-batchmode', '-quit', '-nographics', '-noaudio',
                         '-projectPath', str(root / 'unity_project'),
                         '-buildTarget', 'Android', '-executeMethod',
                         'RFMobile.Editor.MobileBuild.Build', '-logFile', str(root / log)])

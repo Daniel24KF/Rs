@@ -12,7 +12,7 @@ if [[ "$log" != /* ]]; then log="$workspace/$log"; fi
 mkdir -p "$(dirname "$log")"
 # Preserve Unity's status while surfacing bounded private diagnostics on failure.
 status=0
-"$UNITY_EDITOR_PATH" -batchmode -quit -nographics \
+"$UNITY_EDITOR_PATH" -batchmode -quit -nographics -noaudio \
   -projectPath "$workspace/unity_project" \
   -buildTarget Android \
   -executeMethod RFMobile.Editor.MobileBuild.Build \

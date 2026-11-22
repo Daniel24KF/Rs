@@ -146,22 +146,11 @@ jobs:
         run: python3 scripts/repair_decompiled_sources.py
       - name: Restore pinned official Unsafe runtime dependency
         run: python3 scripts/restore_dependencies.py
-      - name: Reclaim export swap storage before installing Unity
-        id: build_swap
-        env:
-          RF_SWAP_FILE: ${{ steps.swap.outputs.swap_file }}
-          RF_SWAP_SIZE_GIB: '4'
+      - name: Measure post-export disk while retaining required 16 GiB swap
         run: |
           set -euo pipefail
-          # AssetRipper has exited, and raw/tool inputs have been deleted.
-          test -n "$RF_SWAP_FILE"
-          if ! sudo swapoff "$RF_SWAP_FILE"; then
-            echo '::error::Could not safely release export swap; refusing to resize an active swap file.'
-            exit 1
-          fi
-          sudo rm -f -- "$RF_SWAP_FILE"
-          bash scripts/setup_swap.sh
           sudo apt-get clean
+          swapon --show --bytes
           df -h .
       - name: Install host Unity 2020.3.49f1 and Android toolchain
         id: unity_setup
@@ -242,9 +231,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Release workflow-owned swap file
-        if: always() && (steps.swap.outcome == 'success' || steps.build_swap.outcome == 'success')
+        if: always() && steps.swap.outcome == 'success'
         env:
-          RF_SWAP_FILE: ${{ steps.build_swap.outputs.swap_file || steps.swap.outputs.swap_file }}
+          RF_SWAP_FILE: ${{ steps.swap.outputs.swap_file }}
         run: |
           set -euo pipefail
           if [[ -z "$RF_SWAP_FILE" ]]; then exit 0; fi

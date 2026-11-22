@@ -4,7 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from repair_decompiled_sources import repair_tmp, repair_zip
+from repair_decompiled_sources import repair_tmp, repair_unsafe, repair_zip
 
 
 class DecompiledRepairTests(unittest.TestCase):
@@ -50,6 +50,26 @@ string s = "this.SaveProgress"; // this.SaveProgress
         self.assertEqual(count, 1)
         self.assertEqual(updated, 'Transform ICanvasElement.transform { get { return base.transform; } }')
         self.assertEqual(repair_tmp(updated), (updated, 0))
+
+    def test_inspected_static_factory_assignment_keeps_delegate(self):
+        text = 'private EventHandler<ReadProgressEventArgs> m_ReadProgress;\nvoid Read() { zipFile.ReadProgress = readProgress; }'
+        updated, count = repair_zip(text)
+        self.assertEqual(count, 1)
+        self.assertIn('zipFile.m_ReadProgress = readProgress;', updated)
+        self.assertEqual(repair_zip(updated), (updated, 0))
+
+    def test_inspected_unsafe_wrappers_forward_refs_to_official_dependency(self):
+        text = '''public unsafe static ref T AsRef<T>(void* source) { return ref *(T*)source; }
+public static ref T AsRef<T>(in T source) { return ref source; }
+public static ref T Unbox<T>(object box) where T : struct { return ref (T)box; }
+'''
+        updated, count = repair_unsafe(text)
+        self.assertEqual(count, 3)
+        self.assertIn('return ref System.Runtime.CompilerServices.Unsafe.AsRef<T>(source);', updated)
+        self.assertIn('return ref System.Runtime.CompilerServices.Unsafe.AsRef(in source);', updated)
+        self.assertIn('return ref System.Runtime.CompilerServices.Unsafe.Unbox<T>(box);', updated)
+        self.assertEqual(repair_unsafe(updated), (updated, 0))
+        self.assertEqual(repair_unsafe('// ' + text.splitlines()[0]), ('// ' + text.splitlines()[0], 0))
 
     def test_unknown_accessor_body_or_commented_shape_is_untouched(self):
         for text in ('[SpecialName] Transform ICanvasElement.get_transform() { return other.transform; }', '// [SpecialName] Transform ICanvasElement.get_transform() { return base.transform; }'):
