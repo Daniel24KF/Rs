@@ -25,7 +25,17 @@ class WorkflowGuardTests(unittest.TestCase):
                 text = (ROOT / '.github/workflows' / name).read_text()
                 job_guards = [line.strip() for line in text.splitlines()
                               if line.startswith('    if:')]
-                self.assertEqual(job_guards, [expected])
+                if name == 'request-activation.yml':
+                    self.assertEqual(job_guards, [
+                        expected.replace('if: ', "if: inputs.inspect_run_id == '' && ", 1),
+                        expected.replace('if: ', "if: inputs.inspect_run_id != '' && ", 1),
+                    ])
+                    inspect = text.split('  inspect:', 1)[1]
+                    self.assertIn('actions/download-artifact@v4', inspect)
+                    self.assertNotIn('docker run', inspect)
+                    self.assertNotIn('secrets.', inspect)
+                else:
+                    self.assertEqual(job_guards, [expected])
                 self.assertNotIn('rf-mobile-private', text)
 
     def test_host_build_and_retry_use_editor_output(self):
