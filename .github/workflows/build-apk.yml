@@ -30,7 +30,7 @@ jobs:
   build:
     if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
     runs-on: ${{ inputs.runner_label }}
-    timeout-minutes: 350
+    timeout-minutes: 180
     defaults:
       run:
         shell: bash
@@ -217,9 +217,20 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
           # The action has a post hook (default always()); force return even for Personal.
           return-license: always
+      - name: Restore private Android import Library
+        id: unity_library
+        uses: actions/cache@v4
+        timeout-minutes: 10
+        with:
+          # The exported project and -projectPath both use unity_project.
+          # Never cache Assets, credentials, or Unity license directories here.
+          path: unity_project/Library
+          key: ravenfield-unity-library-v1-${{ hashFiles('scripts/**') }}
+          restore-keys: ravenfield-unity-library-v1-
+          enableCrossOsArchive: false
       - name: Compile ARM64 IL2CPP APK on the host
         id: unity
-        timeout-minutes: 55
+        timeout-minutes: 120
         continue-on-error: true
         env:
           UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
@@ -273,6 +284,15 @@ jobs:
             logs/*.txt
           if-no-files-found: ignore
           retention-days: 3
+      - name: Save private Android import Library even after build failure
+        # cache@v4's automatic post-save is success-only. Explicitly save imports
+        # after a failed/timed-out build too; exact cache keys are immutable.
+        if: always() && steps.unity_library.outputs.cache-hit != 'true' && steps.unity_library.outcome != 'skipped'
+        uses: actions/cache/save@v4
+        timeout-minutes: 10
+        with:
+          path: unity_project/Library
+          key: ravenfield-unity-library-v1-${{ hashFiles('scripts/**') }}
       - name: Release workflow-owned swap file
         if: always() && steps.swap.outcome == 'success'
         env:

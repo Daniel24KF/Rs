@@ -63,8 +63,11 @@ class UnityBuildRuntimeTests(unittest.TestCase):
             self.assertIn('fake Unity progress', result.stdout)
             self.assertIn('launcher progress', result.stdout)
 
-    def test_both_build_attempts_have_55_minute_limits(self):
+    def test_cold_build_and_job_time_limits(self):
         workflow = (ROOT / '.github/workflows/build-apk.yml').read_text()
-        for name in ('Compile ARM64 IL2CPP APK on the host', 'Retry once only after a recognized fix'):
+        job = workflow.split('  build:', 1)[1].split('    steps:', 1)[0]
+        self.assertIn('timeout-minutes: 180', job)
+        for name, minutes in (('Compile ARM64 IL2CPP APK on the host', 120),
+                              ('Retry once only after a recognized fix', 55)):
             step = workflow.split('- name: ' + name, 1)[1].split('\n      - ', 1)[0]
-            self.assertIn('timeout-minutes: 55', step)
+            self.assertIn(f'timeout-minutes: {minutes}', step)

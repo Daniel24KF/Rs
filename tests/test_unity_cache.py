@@ -53,6 +53,24 @@ class UnityInstallationCacheTests(unittest.TestCase):
         self.assertIn('ldd "$UNITY_EDITOR_PATH"', validate)
         self.assertIn('shared libraries are missing', validate)
 
+    def test_library_cache_uses_actual_project_path_and_requested_key(self):
+        restore = self.step('Restore private Android import Library')
+        save = self.step('Save private Android import Library even after build failure')
+        self.assertIn('uses: actions/cache@v4', restore)
+        self.assertIn('uses: actions/cache/save@v4', save)
+        for step in (restore, save):
+            self.assertIn('path: unity_project/Library', step)
+            self.assertIn("key: ravenfield-unity-library-v1-${{ hashFiles('scripts/**') }}", step)
+            self.assertNotIn('work/project/Library', step)
+        self.assertIn('restore-keys: ravenfield-unity-library-v1-', restore)
+        self.assertIn("if: always() && steps.unity_library.outputs.cache-hit != 'true'", save)
+        self.assertLess(self.workflow.index('- name: Restore private Android import Library'),
+                        self.workflow.index('- name: Compile ARM64'))
+        self.assertLess(self.workflow.index('- name: Retry once only'),
+                        self.workflow.index('- name: Save private Android import Library'))
+        self.assertLess(self.workflow.index('- name: Save private Android import Library'),
+                        self.workflow.index('- name: Release workflow-owned swap'))
+
     def test_complete_android_tools_required_before_save(self):
         validate = self.step('Validate installed host Editor')
         for tool in ('SDK/platform-tools/adb', 'NDK/ndk-build', 'OpenJDK/bin/java', 'SDK/build-tools'):
