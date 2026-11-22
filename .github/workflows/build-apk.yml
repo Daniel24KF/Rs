@@ -194,7 +194,8 @@ jobs:
         timeout-minutes: 10
         with:
           path: /home/runner/Unity/Hub/Editor
-          key: ${{ steps.unity_cache.outputs.cache-primary-key }}
+          # actions/cache@v4 exposes cache-hit only (not cache-primary-key).
+          key: unity-${{ runner.os }}-${{ runner.arch }}-2020.3.49f1-android-sdk-ndk-jdk-v1
       - name: Activate Unity Personal (returned by the action post step)
         id: unity_license
         uses: buildalon/activate-unity-license@v3
