@@ -2,15 +2,20 @@ name: Request legacy Unity activation file
 on:
   workflow_dispatch:
     inputs:
+      inspect_run_id:
+        description: 'Diagnostics-only: inspect private logs from this build run; skip legacy activation'
+        default: ''
+        type: string
       try_deprecated_action:
         description: 'Also run deprecated GameCI v2 action (currently always fails; diagnostic only)'
         default: false
         type: boolean
 permissions:
   contents: read
+  actions: read
 jobs:
   activation:
-    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: inputs.inspect_run_id == '' && github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -47,3 +52,21 @@ jobs:
           path: activation/*.alf
           if-no-files-found: error
           retention-days: 1
+  inspect:
+    if: inputs.inspect_run_id != '' && github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download diagnostics inside GitHub runner network
+        uses: actions/download-artifact@v4
+        with:
+          name: private-port-diagnostics-1
+          path: work/diagnostics
+          github-token: ${{ github.token }}
+          repository: Daniel24KF/Rs
+          run-id: ${{ inputs.inspect_run_id }}
+      - name: Report bounded private diagnostic excerpts
+        run: python3 scripts/inspect_build_diagnostics.py work/diagnostics
