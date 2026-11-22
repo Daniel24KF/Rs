@@ -6,7 +6,7 @@
 
 The workflows are configured for the existing **private `Daniel24KF/Rs` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/Rs'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
 
-This update is based on `Rs` main at `da0ed97` and developed on `arena/770f9938-rs`. The build runs directly on the Ubuntu host using Buildalon to install and activate Unity Personal. Configure the two account secrets and runner prerequisites below. Pushing or merging these files does not automatically trigger a build; both workflows are manual-only.
+The constrained-runner update is based on `Rs` main at `b4aa1e6` and developed on `arena/b3807770-rs`. The build runs directly on the Ubuntu host using Buildalon to install and activate Unity Personal. Configure the two account secrets and runner prerequisites below. Pushing or merging these files does not automatically trigger a build; both workflows are manual-only.
 
 ## What is included
 
@@ -15,6 +15,8 @@ This update is based on `Rs` main at `da0ed97` and developed on `arena/770f9938-
 .github/workflows/request-activation.yml
 scripts/check_unity_license.sh
 scripts/check_runner_resources.py
+scripts/setup_swap.sh
+scripts/cleanup_export_inputs.py
 scripts/build_android.sh
 scripts/export_project.py
 scripts/patch_project.py
@@ -24,6 +26,7 @@ templates/Mobile/*.cs
 templates/Editor/MobileBuild.cs
 tests/test_pipeline.py
 tests/test_resources.py
+tests/test_constrained_runner.py
 ```
 
 - A manual, private-repository-only build workflow; **no push or pull-request triggers**.
@@ -56,19 +59,23 @@ GPU detection accepts Adreno strings containing `750` (including `Adreno (TM) 75
 ## Before running
 
 1. **Keep the repository private.** Workflows refuse public repositories and any repository other than `Daniel24KF/Rs`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
-2. **Provision an adequate runner.** `ubuntu-latest` is a label, not a 16 GB guarantee, especially for private repositories. The first step runs `jlumbroso/free-disk-space@main`, preserving Android and the tool cache but removing swap (`android: false`, `tool-cache: false`, `swap-storage: true`). It runs before checkout, host Unity installation or archive downloads. The build then checks actual RAM and at least 45 GiB free disk before downloading. Removing swap increases OOM risk; cleanup frees SSD space, not RAM. Default minimum RAM is 14 GiB. Configure an eligible GitHub larger runner and enter its label if needed. Lowering the threshold can OOM; even 16 GB cannot guarantee AssetRipper will fit. Private Actions minutes, storage and larger runners may be billed. No automatic purchases are made.
+2. **Constrained-runner attempt.** Defaults now permit **7 GiB physical RAM / 28 GiB free disk before swap allocation and installation**. The first action frees disk while preserving Android and the tool cache (`android: false`, `tool-cache: false`, `swap-storage: true`); that action removes old swap, it does not create new swap. After preflight, `scripts/setup_swap.sh` explicitly provisions **16 GiB swap**, restricts the file to mode 600, activates it, and runs `swapon --show --bytes`, `free -h` and `df -h`. It prefers a separately mounted `/mnt` with capacity, otherwise uses the runner temporary filesystem. Private Actions minutes/storage may be billed; no larger runner is automatically purchased.
 3. **Use a trusted archive.** Optionally enter its known SHA-256 (strongly recommended). Never build unknown/untrusted recovered code while supplying Unity licensing credentials: Unity can execute Editor scripts during import. The download URL is visible to people who can see this private workflow/run; do not put bearer tokens in it.
 4. **Check the original engine version.** The workflow records it in `source-version.txt`. Unity 2020.3.49f1 is requested explicitly, but downgrading a newer game export can be unsupported. The patcher warns; changing a version file does not convert serialized formats.
 5. **Configure Unity Personal credentials and eligibility.** See below. A Steam game license is not a Unity Editor build license.
 6. **Expect source-level port work.** Decompiled C# can contain invalid constructs, platform APIs and missing dependencies. Steam stubs cannot be comprehensive without the real exported API surface. Separate `.asmdef` assemblies, plugins, input overloads, alternate mod-discovery paths and scenes need manual inspection when diagnostics identify them. If no enabled scenes are recovered, the build stops rather than inventing scene order.
 
-## Observed runner blocker
+## Resource policy, swap and temporary inputs
 
-[Run #2](https://github.com/Daniel24KF/Rs/actions/runs/44980528497) was dispatched on `main` with the default Filebin URL and failed during preflight. [Diagnostic Run #3](https://github.com/Daniel24KF/Rs/actions/runs/44980776451) tested the annotation improvements on `arena/955480da-rs` and measured **7.74 GiB RAM and 32.14 GiB free disk after cleanup**, below the unchanged **14 GiB RAM / 45 GiB free disk** requirements. Repository privacy and username/password presence checks passed. Neither run reached Unity installation, activation, game download, extraction or compilation; credential presence is not proof of successful activation.
+Earlier [Run #2](https://github.com/Daniel24KF/Rs/actions/runs/44980528497) and [Run #3](https://github.com/Daniel24KF/Rs/actions/runs/44980776451) stopped at the previous 14 GiB RAM / 45 GiB disk preflight. Run #3 measured **7.74 GiB RAM / 32.14 GiB free disk after cleanup**; privacy and credential-presence checks passed, but Unity activation and compilation were not attempted. At the owner's explicit request, the new defaults are **7 / 28 GiB**, allowing an experimental attempt on that standard runner.
 
-Select a larger Linux x64 runner using the `runner_label` dispatch input (or provision a suitable self-hosted runner) before retrying. This scaffold does not buy/provision runners or silently lower resource requirements. Repeating the same default run does not resolve the resource shortfall.
+**Swap consumes storage.** If a separate filesystem is unavailable, a 16 GiB swap file on the same 32.14 GiB filesystem leaves roughly 16.14 GiB before Unity installation and game extraction. The 28 GiB threshold is intentionally checked **before** allocating swap, not a promise of 28 GiB remaining afterward. Setup refuses to allocate without capacity for the swap file plus a 2 GiB reserve and warns if workspace disk falls below 28 GiB. It never overwrites an existing file. An `always()` step releases only this workflow-owned swap file at job end; if swapoff fails, it warns instead of deleting an active swap file. Ephemeral runner disposal completes cleanup; a self-hosted runner may require operator attention.
 
-`scripts/check_runner_resources.py` now publishes measured resources and precise failures as GitHub annotations and saves a small `logs/runner-resources.json` diagnostics report. Privacy API failures are annotated explicitly too. These annotations remain readable through the Checks API even when this container cannot download full Actions logs from GitHub's separate log-storage host. APK verification is skipped when compilation was never attempted, avoiding misleading secondary build errors.
+AssetRipper's export step alone receives `DOTNET_GCHeapHardLimit=0x180000000` (**6 GiB**, hexadecimal bytes) and `DOTNET_GCConserveMemory=9`. The Python exporter passes that environment to its AssetRipper child. The limit applies to .NET's managed heap, **not total process RSS**; native allocations and OS memory still need headroom. These values are not exported to Unity, the activation action, or subsequent build steps. Swap is slower than RAM and does not guarantee the export can fit or finish within job limits.
+
+Downloaded game/tool ZIPs are already removed immediately after their respective extractions. Immediately after a successful export returns (including terminating/waiting for AssetRipper), `scripts/cleanup_export_inputs.py` also removes any leftover ZIPs, `work/game` (including nested raw inputs), `work/raw_build`, top-level `raw_build`, export staging and extracted AssetRipper tool files. It preserves `unity_project` and `logs`, refuses cleanup without an exported project, and guards against deleting the project through scratch/symlink paths. Cleanup occurs **before** mobile patching and Unity import. Inputs are not destructively cleaned after a failed export; private diagnostics remain available until runner disposal.
+
+`scripts/check_runner_resources.py` publishes measured resources and failures as GitHub annotations plus `logs/runner-resources.json`. Privacy API failures are annotated explicitly. These annotations remain readable through the Checks API if full Actions log storage is inaccessible from Arena. APK verification is skipped when compilation was never attempted. These controls enable an attempt, not a guarantee of a working APK; disk exhaustion, OOM, licensing, recovered-source and runtime compatibility failures can still occur. If needed, choose a larger Linux x64 `runner_label` rather than assuming swap solves all resource constraints.
 
 ## Unity Personal activation on the host
 
@@ -128,6 +135,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **28 passing tests** covering resource thresholds/annotations/reporting, skipped-build verification guards, exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **38 passing tests** covering the 7/28 GiB resource thresholds, mocked swap allocation/fallback/failure cleanup, safe scratch cleanup, AssetRipper-only GC scope, resource annotations/reporting, skipped-build verification guards, exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
 Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.

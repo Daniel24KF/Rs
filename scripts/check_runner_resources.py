@@ -16,15 +16,15 @@ def evaluate_resources(minimum_ram_gib, ram_gib, disk_gib):
         errors.append(f'Insufficient RAM: actual={ram_gib:.2f} GiB, required={minimum_ram_gib:.2f} GiB. '
                       'Select a larger runner_label. Disk cleanup does not increase RAM; '
                       'the configured threshold has not been lowered.')
-    if disk_gib < 45:
-        errors.append(f'Insufficient disk: actual={disk_gib:.2f} GiB free, required=45.00 GiB '
+    if disk_gib < 28:
+        errors.append(f'Insufficient disk: actual={disk_gib:.2f} GiB free, required=28.00 GiB '
                       'for archive, export, host Unity installation and APK.')
     return errors
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--minimum-ram-gib', default='14')
+    parser.add_argument('--minimum-ram-gib', default='7')
     args = parser.parse_args()
     try:
         minimum = float(args.minimum_ram_gib)
@@ -36,9 +36,9 @@ def main():
         print('::error::Cannot evaluate runner resources. Use a finite RAM threshold between 2 and 128 GiB on a supported Linux runner.')
         return 1
     print(f'::notice::Runner resources: RAM={ram:.2f} GiB (required {minimum:.2f}), '
-          f'free disk={disk:.2f} GiB (required 45.00).')
+          f'free disk={disk:.2f} GiB (required 28.00).')
     report = {'ram_gib': ram, 'minimum_ram_gib': minimum, 'free_disk_gib': disk,
-              'minimum_disk_gib': 45, 'errors': errors}
+              'minimum_disk_gib': 28, 'errors': errors}
     Path('logs').mkdir(exist_ok=True)
     Path('logs/runner-resources.json').write_text(json.dumps(report, indent=2) + '\n')
     for error in errors:
