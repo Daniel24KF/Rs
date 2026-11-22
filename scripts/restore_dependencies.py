@@ -30,7 +30,9 @@ def verified_package():
     expected = base64.b64decode(SHA512, validate=True)
     payload = fetch(BASE)
     if len(expected) != 64 or hashlib.sha512(payload).digest() != expected:
-        raise ValueError('Official Unsafe NuGet package SHA-512 mismatch')
+        actual = base64.b64encode(hashlib.sha512(payload).digest()).decode()
+        # Package hashes are public metadata; do not include response contents.
+        raise ValueError(f'Official Unsafe NuGet package SHA-512 mismatch; received {len(payload)} bytes, SHA512={actual}')
     return payload, expected
 
 
