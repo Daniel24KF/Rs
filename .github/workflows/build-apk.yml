@@ -85,6 +85,8 @@ jobs:
             libxrandr2 libxinerama1 libxi6 libxcomposite1 libxrender1 libxss1 \
             libxtst6 libpulse0 libunwind8 zlib1g libstdc++6
           mkdir -p work/game work/assetripper logs
+      - name: Verify small pinned dependency before heavy archive work
+        run: python3 scripts/restore_dependencies.py --verify-only
       - name: Download and validate owned archive (runner only)
         env:
           ARCHIVE_URL: ${{ inputs.archive_url }}

@@ -28,7 +28,7 @@ class RestoreDependencyTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             assets = Path(tmp, 'Assets')
             assets.mkdir()
-            with patch('restore_dependencies.fetch', side_effect=[digest, data]):
+            with patch('restore_dependencies.fetch', return_value=data), patch('restore_dependencies.SHA512', digest.decode()):
                 self.assertTrue(restore(tmp))
             output = assets / 'Plugins/RFMobileDependencies'
             self.assertEqual((output / DLL).read_bytes(), b'fixture-only-dll')
@@ -42,6 +42,6 @@ class RestoreDependencyTests(unittest.TestCase):
         data, _ = self.package()
         with tempfile.TemporaryDirectory() as tmp:
             Path(tmp, 'Assets').mkdir()
-            with patch('restore_dependencies.fetch', side_effect=[base64.b64encode(bytes(64)), data]), self.assertRaisesRegex(ValueError, 'SHA-512 mismatch'):
+            with patch('restore_dependencies.fetch', return_value=data), patch('restore_dependencies.SHA512', base64.b64encode(bytes(64)).decode()), self.assertRaisesRegex(ValueError, 'SHA-512 mismatch'):
                 restore(tmp)
             self.assertFalse(list(Path(tmp).rglob('*.dll')))

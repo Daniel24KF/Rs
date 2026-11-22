@@ -10,7 +10,9 @@ import urllib.request
 import zipfile
 
 PACKAGE = 'system.runtime.compilerservices.unsafe'
-VERSION = '4.7.1'
+VERSION = '5.0.0'
+# NuGet packages.lock.json contentHash, independently recorded by ILSpy's lockfile.
+SHA512 = 'ZD9TMpsmYJLrxbbmdvhwt9YEgG5WntEnZ/d1eH8JBX9LBp+Ju8BSBhUGbZMNVHHomWo2KVImJhTDl2hIgw/6MA=='
 DLL = 'System.Runtime.CompilerServices.Unsafe.dll'
 BASE = f'https://api.nuget.org/v3-flatcontainer/{PACKAGE}/{VERSION}/{PACKAGE}.{VERSION}.nupkg'
 MAX_BYTES = 4 * 1024 * 1024
@@ -24,6 +26,14 @@ def fetch(url):
     return payload
 
 
+def verified_package():
+    expected = base64.b64decode(SHA512, validate=True)
+    payload = fetch(BASE)
+    if len(expected) != 64 or hashlib.sha512(payload).digest() != expected:
+        raise ValueError('Official Unsafe NuGet package SHA-512 mismatch')
+    return payload, expected
+
+
 def restore(project):
     assets = Path(project) / 'Assets'
     if not assets.is_dir():
@@ -32,10 +42,7 @@ def restore(project):
     if any(assets.rglob(DLL)) or any(assets.rglob('System.Runtime.CompilerServices.Unsafe.asmdef')):
         print('Unsafe runtime assembly already present; not installing a duplicate.')
         return False
-    expected = base64.b64decode(fetch(BASE + '.sha512').strip(), validate=True)
-    payload = fetch(BASE)
-    if len(expected) != 64 or hashlib.sha512(payload).digest() != expected:
-        raise ValueError('Official Unsafe NuGet package SHA-512 mismatch')
+    payload, expected = verified_package()
     with zipfile.ZipFile(io.BytesIO(payload)) as archive:
         member = archive.getinfo('lib/netstandard2.0/' + DLL)
         if member.file_size > MAX_BYTES or member.is_dir():
@@ -62,8 +69,20 @@ def main():
         raise SystemExit('Dependency download is restricted to the Actions runner.')
     parser = argparse.ArgumentParser()
     parser.add_argument('--project', type=Path, default=Path('unity_project'))
+    parser.add_argument('--verify-only', action='store_true')
     args = parser.parse_args()
-    restore(args.project)
+    try:
+        if args.verify_only:
+            verified_package()
+            print('Pinned Unsafe package download and SHA-512 verification passed.')
+        else:
+            restore(args.project)
+    except Exception as error:
+        from export_project import redact
+        message = redact(f'{type(error).__name__}: {error}')[:2000]
+        message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print('::error::Pinned dependency restore failed: ' + message)
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':
