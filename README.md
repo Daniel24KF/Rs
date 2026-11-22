@@ -14,6 +14,7 @@ This update is based on `Rs` main at `da0ed97` and developed on `arena/770f9938-
 .github/workflows/build-apk.yml
 .github/workflows/request-activation.yml
 scripts/check_unity_license.sh
+scripts/check_runner_resources.py
 scripts/build_android.sh
 scripts/export_project.py
 scripts/patch_project.py
@@ -22,6 +23,7 @@ scripts/validate_archive.py
 templates/Mobile/*.cs
 templates/Editor/MobileBuild.cs
 tests/test_pipeline.py
+tests/test_resources.py
 ```
 
 - A manual, private-repository-only build workflow; **no push or pull-request triggers**.
@@ -59,6 +61,14 @@ GPU detection accepts Adreno strings containing `750` (including `Adreno (TM) 75
 4. **Check the original engine version.** The workflow records it in `source-version.txt`. Unity 2020.3.49f1 is requested explicitly, but downgrading a newer game export can be unsupported. The patcher warns; changing a version file does not convert serialized formats.
 5. **Configure Unity Personal credentials and eligibility.** See below. A Steam game license is not a Unity Editor build license.
 6. **Expect source-level port work.** Decompiled C# can contain invalid constructs, platform APIs and missing dependencies. Steam stubs cannot be comprehensive without the real exported API surface. Separate `.asmdef` assemblies, plugins, input overloads, alternate mod-discovery paths and scenes need manual inspection when diagnostics identify them. If no enabled scenes are recovered, the build stops rather than inventing scene order.
+
+## Observed runner blocker
+
+[Run #2](https://github.com/Daniel24KF/Rs/actions/runs/44980528497) was dispatched on `main` with the default Filebin URL and failed during preflight. [Diagnostic Run #3](https://github.com/Daniel24KF/Rs/actions/runs/44980776451) tested the annotation improvements on `arena/955480da-rs` and measured **7.74 GiB RAM and 32.14 GiB free disk after cleanup**, below the unchanged **14 GiB RAM / 45 GiB free disk** requirements. Repository privacy and username/password presence checks passed. Neither run reached Unity installation, activation, game download, extraction or compilation; credential presence is not proof of successful activation.
+
+Select a larger Linux x64 runner using the `runner_label` dispatch input (or provision a suitable self-hosted runner) before retrying. This scaffold does not buy/provision runners or silently lower resource requirements. Repeating the same default run does not resolve the resource shortfall.
+
+`scripts/check_runner_resources.py` now publishes measured resources and precise failures as GitHub annotations and saves a small `logs/runner-resources.json` diagnostics report. Privacy API failures are annotated explicitly too. These annotations remain readable through the Checks API even when this container cannot download full Actions logs from GitHub's separate log-storage host. APK verification is skipped when compilation was never attempted, avoiding misleading secondary build errors.
 
 ## Unity Personal activation on the host
 
@@ -118,6 +128,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **22 passing tests** covering exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **28 passing tests** covering resource thresholds/annotations/reporting, skipped-build verification guards, exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
 Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.
