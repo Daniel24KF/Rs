@@ -84,9 +84,9 @@ def repair_tile(text, int3_source):
     return text[:match.start()] + replacement + text[match.end():], 1
 
 
-def repair_hash(text, seed):
+def repair_hash(text, seed, method='GetHashCode'):
     mask = code_mask(text)
-    pattern = r'public override int GetHashCode\(\)\s*\{\s*return\s+([^;]+);\s*\}'
+    pattern = r'public\s+(?:override\s+)?int\s+' + re.escape(method) + r'\(\)\s*\{\s*return\s+([^;]+);\s*\}'
     matches = list(re.finditer(pattern, mask))
     if len(matches) != 1:
         return text, 0
@@ -131,11 +131,19 @@ def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.j
         ('Lua/ObjectCache.cs', 1781202625),
         ('MoonSharp/Interpreter/Interop/CustomConvertersCollection.cs', -1781160927),
     )
+    hashes += (
+        ('MapEditor/ContentSizeProvider.cs', -1486773009),
+        ('MapEditor/FuzzySearch.cs', 1841149249),
+        ('MapEditor/MaterialAsset.cs', 1120554560),
+        ('MapEditor/MeLadderRenderer.cs', 1584462887),
+        ('MapEditor/MePathfindingLinkRenderer.cs', 1584462887),
+    )
     for relative, seed in hashes:
         file = project / 'Assets/Scripts/Assembly-CSharp' / relative
         if file.is_file() and file.resolve().is_relative_to(project / 'Assets'):
             text = file.read_text(encoding='utf-8-sig')
-            updated, count = repair_hash(text, seed)
+            method = 'CircleHashCode' if relative in ('MapEditor/MeLadderRenderer.cs', 'MapEditor/MePathfindingLinkRenderer.cs') else 'GetHashCode'
+            updated, count = repair_hash(text, seed, method)
             if count:
                 file.write_text(updated)
                 changes[str(file.relative_to(project))] = count

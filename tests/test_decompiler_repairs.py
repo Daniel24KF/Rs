@@ -105,6 +105,13 @@ public static ref T Unbox<T>(object box) where T : struct { return ref (T)box; }
                 self.assertIn('return unchecked(', (root / relative).read_text())
             self.assertEqual(repair(root, root / 'report.json'), {})
 
+    def test_circle_hash_repair_is_method_scoped(self):
+        text = 'public int CircleHashCode() { return (1584462887 * -1521134295 + position); }'
+        self.assertEqual(repair_hash(text, 1584462887), (text, 0))
+        updated, count = repair_hash(text, 1584462887, 'CircleHashCode')
+        self.assertEqual(count, 1)
+        self.assertIn('return unchecked((1584462887 * -1521134295 + position));', updated)
+
     def test_unknown_accessor_body_or_commented_shape_is_untouched(self):
         for text in ('[SpecialName] Transform ICanvasElement.get_transform() { return other.transform; }', '// [SpecialName] Transform ICanvasElement.get_transform() { return base.transform; }'):
             self.assertEqual(repair_tmp(text), (text, 0))
