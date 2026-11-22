@@ -1,0 +1,31 @@
+name: Inspect private build diagnostics
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: 'Build run whose private diagnostics should be inspected'
+        required: true
+        default: '45025930871'
+        type: string
+permissions:
+  contents: read
+  actions: read
+jobs:
+  inspect:
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Download diagnostics inside GitHub runner network
+        uses: actions/download-artifact@v4
+        with:
+          name: private-port-diagnostics-1
+          path: work/diagnostics
+          github-token: ${{ github.token }}
+          repository: Daniel24KF/Rs
+          run-id: ${{ inputs.run_id }}
+      - name: Report bounded private diagnostic excerpts
+        run: python3 scripts/inspect_build_diagnostics.py work/diagnostics
