@@ -1,0 +1,202 @@
+name: Build private Android APK
+on:
+  workflow_dispatch:
+    inputs:
+      runner_label:
+        description: 'Runner label (private ubuntu-latest may have less than 16 GB; select a larger runner if needed)'
+        default: ubuntu-latest
+        required: true
+        type: string
+      minimum_ram_gib:
+        description: 'Fail BEFORE download below this RAM (14 recommended; lowering risks OOM)'
+        default: '14'
+        required: true
+        type: string
+      archive_url:
+        description: 'HTTPS ZIP URL containing your personally owned game (downloaded only on runner)'
+        default: https://filebin.net/vr98ypb066fj1sh4/Ravenfield.zip
+        required: true
+        type: string
+      archive_sha256:
+        description: 'Optional known SHA-256 of your archive; strongly recommended'
+        required: false
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: mobile-build-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    runs-on: ${{ inputs.runner_label }}
+    timeout-minutes: 350
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Private repository, license, memory and disk preflight
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MINIMUM_RAM_GIB: ${{ inputs.minimum_ram_gib }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = true
+          test -n "$UNITY_LICENSE" || { echo '::error::Set a valid UNITY_LICENSE repository secret; see README licensing limitations.'; exit 1; }
+          python3 - <<'PY'
+          import os, shutil
+          minimum = float(os.environ['MINIMUM_RAM_GIB'])
+          if not 2 <= minimum <= 128:
+              raise SystemExit('RAM threshold must be between 2 and 128 GiB')
+          ram = os.sysconf('SC_PHYS_PAGES') * os.sysconf('SC_PAGE_SIZE') / 1024**3
+          disk = shutil.disk_usage('.').free / 1024**3
+          print(f'Actual runner resources: {ram:.1f} GiB RAM, {disk:.1f} GiB free disk')
+          if ram < minimum:
+              raise SystemExit('Insufficient RAM: select a larger runner_label. Private ubuntu-latest is not guaranteed 16 GB.')
+          if disk < 45:
+              raise SystemExit('Need at least 45 GiB free disk for archive, export, Unity image and APK.')
+          PY
+      - name: Install extraction tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends p7zip-full unzip
+          mkdir -p work/game work/assetripper logs
+      - name: Download and validate owned archive (runner only)
+        env:
+          ARCHIVE_URL: ${{ inputs.archive_url }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --connect-timeout 30 --max-time 1800 \
+            --proto '=https' --proto-redir '=https' --output work/Ravenfield.zip --url "$ARCHIVE_URL"
+          if [[ -n "$ARCHIVE_SHA256" ]]; then
+            [[ "$ARCHIVE_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Invalid SHA-256'; exit 1; }
+            printf '%s  work/Ravenfield.zip\n' "$ARCHIVE_SHA256" | sha256sum --check --status
+          else
+            echo '::warning::Archive has no expected SHA-256; expired Filebin pages fail ZIP validation.'
+          fi
+          python3 scripts/validate_archive.py work/Ravenfield.zip
+          7z x -y -owork/game work/Ravenfield.zip > logs/archive-extract.log
+          rm work/Ravenfield.zip
+      - name: Download verified AssetRipper release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 1.1.7 publishes ZIP, not tar.xz. Read the real release metadata.
+          gh api repos/AssetRipper/AssetRipper/releases/tags/1.1.7 > logs/assetripper-release.json
+          python3 - <<'PY'
+          import hashlib, json, shutil, urllib.request
+          from pathlib import Path
+          release = json.loads(Path('logs/assetripper-release.json').read_text())
+          asset = next(a for a in release['assets'] if a['name'] == 'AssetRipper_linux_x64.zip')
+          with urllib.request.urlopen(asset['browser_download_url'], timeout=120) as source, open('work/assetripper.zip', 'wb') as out:
+              shutil.copyfileobj(source, out, 1024 * 1024)
+          digest = hashlib.file_digest(open('work/assetripper.zip', 'rb'), 'sha256').hexdigest()
+          expected = asset.get('digest')
+          if expected and expected != 'sha256:' + digest:
+              raise SystemExit('AssetRipper release digest mismatch')
+          if not expected:
+              print('::warning::Release has no upstream digest; obtained over HTTPS from tagged GitHub release.')
+          Path('logs/assetripper-sha256.txt').write_text(digest + '\n')
+          PY
+          python3 scripts/validate_archive.py work/assetripper.zip
+          unzip -q work/assetripper.zip -d work/assetripper
+          rm work/assetripper.zip
+      - name: Export recovered Unity project
+        run: |
+          set -euo pipefail
+          binary="$(find work/assetripper -type f -name AssetRipper.GUI.Free -print -quit)"
+          test -n "$binary" || { echo 'AssetRipper executable not found'; exit 1; }
+          chmod +x "$binary"
+          python3 scripts/export_project.py --binary "$binary" --input work/game --output unity_project
+          # Extraction is finished before Unity starts: do not keep two heavy processes alive.
+          rm -rf work/game work/export work/assetripper
+      - name: Apply original mobile interoperability patches
+        run: python3 scripts/patch_project.py
+      - name: Compile ARM64 IL2CPP APK
+        id: unity
+        continue-on-error: true
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity_project
+          unityVersion: 2020.3.49f1
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: Ravenfield_Mobile
+          buildsPath: build
+          buildMethod: RFMobile.Editor.MobileBuild.Build
+          versioning: None
+          allowDirtyBuild: true
+          customParameters: -logFile /github/workspace/logs/unity-first.log
+      - name: Apply bounded compiler fixes
+        id: autofix
+        if: steps.unity.outcome == 'failure'
+        run: |
+          sudo chown -R "$(id -u):$(id -g)" unity_project logs
+          python3 scripts/fix_compiler_errors.py
+      - name: Retry once only after a recognized fix
+        id: retry
+        if: steps.unity.outcome == 'failure' && steps.autofix.outputs.changed == 'true'
+        uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          projectPath: unity_project
+          unityVersion: 2020.3.49f1
+          targetPlatform: Android
+          androidExportType: androidPackage
+          buildName: Ravenfield_Mobile
+          buildsPath: build
+          buildMethod: RFMobile.Editor.MobileBuild.Build
+          versioning: None
+          allowDirtyBuild: true
+          customParameters: -logFile /github/workspace/logs/unity-retry.log
+      - name: Verify build outcome and APK exists
+        if: always() && !cancelled()
+        env:
+          FIRST_OUTCOME: ${{ steps.unity.outcome }}
+          RETRY_OUTCOME: ${{ steps.retry.outcome }}
+        run: |
+          set -euo pipefail
+          if [[ "$FIRST_OUTCOME" != success && "$RETRY_OUTCOME" != success ]]; then
+            echo '::error::No successful Unity build. Inspect private diagnostics; no fake APK is produced.'
+            exit 1
+          fi
+          test -s build/Android/Ravenfield_Mobile.apk
+          unzip -l build/Android/Ravenfield_Mobile.apk > logs/apk-contents.txt
+          grep -q 'lib/arm64-v8a/libil2cpp.so' logs/apk-contents.txt
+          if grep -q 'lib/armeabi-v7a/' logs/apk-contents.txt; then
+            echo '::error::Unexpected ARMv7 libraries'; exit 1
+          fi
+          sha256sum build/Android/Ravenfield_Mobile.apk > logs/apk-sha256.txt
+      - name: Upload APK to authenticated private Actions storage only
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ravenfield_Mobile
+          path: build/Android/Ravenfield_Mobile.apk
+          if-no-files-found: error
+          retention-days: 3
+          compression-level: 0
+      - name: Upload private diagnostics (no assets or license files)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: private-port-diagnostics-${{ github.run_attempt }}
+          path: |
+            logs/*.log
+            logs/*.json
+            logs/*.txt
+          if-no-files-found: ignore
+          retention-days: 3

@@ -1,0 +1,49 @@
+name: Request legacy Unity activation file
+on:
+  workflow_dispatch:
+    inputs:
+      try_deprecated_action:
+        description: 'Also run deprecated GameCI v2 action (currently always fails; diagnostic only)'
+        default: false
+        type: boolean
+permissions:
+  contents: read
+jobs:
+  activation:
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Explain licensing limitation
+        run: |
+          echo '::warning::Manual Unity Personal activation may no longer be supported. An ALF is a request, not a license.'
+          echo 'Use https://game.ci/docs/github/activation for currently supported licensing.'
+      # Kept explicitly per request; current v2 source unconditionally setFailed().
+      # unityVersion is NOT a supported input on the current action.
+      - uses: game-ci/unity-request-activation-file@v2
+        if: inputs.try_deprecated_action
+        continue-on-error: true
+      - name: Generate version-specific ALF with Unity itself (legacy path)
+        run: |
+          set -euo pipefail
+          mkdir activation
+          # Unity can exit nonzero while successfully writing an ALF. File existence
+          # is checked below; activation failure must not be mistaken for a license.
+          set +e
+          docker run --rm --workdir /activation -v "$PWD/activation:/activation" \
+            unityci/editor:ubuntu-2020.3.49f1-base-3 \
+            unity-editor -batchmode -nographics -createManualActivationFile -logFile /activation/request.log
+          result=$?
+          set -e
+          echo "Unity request command exit code: $result"
+          find activation -name '*.alf' -type f | grep -q . || { echo '::error::No ALF created. Use a currently supported Unity licensing method.'; exit 1; }
+      - name: Upload sensitive request privately
+        uses: actions/upload-artifact@v4
+        with:
+          name: Unity-2020.3.49f1-activation-request
+          path: activation/*.alf
+          if-no-files-found: error
+          retention-days: 1
