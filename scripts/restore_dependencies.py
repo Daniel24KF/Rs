@@ -11,8 +11,9 @@ import zipfile
 
 PACKAGE = 'system.runtime.compilerservices.unsafe'
 VERSION = '5.0.0'
-# NuGet packages.lock.json contentHash, independently recorded by ILSpy's lockfile.
-SHA512 = 'ZD9TMpsmYJLrxbbmdvhwt9YEgG5WntEnZ/d1eH8JBX9LBp+Ju8BSBhUGbZMNVHHomWo2KVImJhTDl2hIgw/6MA=='
+# Raw HTTPS package bytes observed from official api.nuget.org on run #13.
+# A NuGet lockfile contentHash is not the raw signed archive hash.
+SHA512 = 'IyJsUDsGq+zuWpYEpuTdPavN+SH1XWqm2tK6scoSoAHHhmr1pt4BzJtKzlTlyO4dXC/Sndnf1+2j7Yb5s1+lnw=='
 DLL = 'System.Runtime.CompilerServices.Unsafe.dll'
 BASE = f'https://api.nuget.org/v3-flatcontainer/{PACKAGE}/{VERSION}/{PACKAGE}.{VERSION}.nupkg'
 MAX_BYTES = 4 * 1024 * 1024
