@@ -56,6 +56,9 @@ def run():
                  'ShaderExportMode': 'Dummy'})
             call(base, '/LoadFolder', {'Path': str(args.input.resolve())})
             export_root = Path('work/export').resolve()
+            # 1.1.7 unconditionally Directory.Delete(path, true) before exporting.
+            # Create a fresh, empty staging path; never point that API at inputs.
+            export_root.mkdir(parents=True, exist_ok=False)
             call(base, '/Export/UnityProject', {'Path': str(export_root)})
             candidates = [p.parent for p in export_root.rglob('Assets')
                           if p.is_dir() and (p.parent / 'ProjectSettings').is_dir()]

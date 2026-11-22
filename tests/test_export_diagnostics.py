@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 import urllib.error
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -38,6 +38,39 @@ class ExportDiagnosticsTests(unittest.TestCase):
                 self.assertNotIn('secret-fixture-value', output.getvalue() + json.dumps(report))
                 self.assertIn('::error::AssetRipper export failed:', output.getvalue())
                 self.assertIn('::error::AssetRipper diagnostic tail:', output.getvalue())
+        finally:
+            os.chdir(previous)
+
+    def test_fresh_staging_directory_exists_before_export_api_call(self):
+        from export_project import run
+        import shutil
+        previous = Path.cwd()
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                os.chdir(tmp)
+                Path('work/game').mkdir(parents=True)
+                Path('fixture-tool').write_text('not executed')
+                process = MagicMock()
+                process.poll.return_value = None
+                def fake_call(base, route, fields=None, **options):
+                    if route == '/Export/UnityProject':
+                        staging = Path(fields['Path'])
+                        self.assertTrue(staging.is_dir())
+                        self.assertEqual(list(staging.iterdir()), [])
+                        # Simulate the real 1.1.7 delete/create behavior.
+                        shutil.rmtree(staging)
+                        (staging / 'ExportedProject/Assets').mkdir(parents=True)
+                        (staging / 'ExportedProject/ProjectSettings').mkdir()
+                        (staging / 'ExportedProject/Assets/Fixture.cs').write_text('class Fixture {}')
+                        (staging / 'ExportedProject/ProjectSettings/ProjectVersion.txt').write_text('fixture version')
+                    return b''
+                with patch('sys.argv', ['export_project.py', '--binary', 'fixture-tool', '--input', 'work/game']), \
+                     patch('export_project.subprocess.Popen', return_value=process), \
+                     patch('export_project.call', side_effect=fake_call):
+                    run()
+                self.assertTrue(Path('unity_project/Assets/Fixture.cs').is_file())
+                process.terminate.assert_called_once()
+                process.wait.assert_called_once_with(timeout=20)
         finally:
             os.chdir(previous)
 
