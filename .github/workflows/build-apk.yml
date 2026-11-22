@@ -152,12 +152,27 @@ jobs:
           sudo apt-get clean
           swapon --show --bytes
           df -h .
+      - name: Prepare Unity installation cache directory
+        run: mkdir -p /home/runner/Unity/Hub/Editor
+      - name: Restore cached Unity Editor and Android toolchain
+        id: unity_cache
+        uses: actions/cache@v4
+        timeout-minutes: 10
+        with:
+          path: /home/runner/Unity/Hub/Editor
+          key: unity-${{ runner.os }}-${{ runner.arch }}-2020.3.49f1-android-sdk-ndk-jdk-v1
+          # Exact match only: never restore another Editor/module combination.
+          enableCrossOsArchive: false
       - name: Install host Unity 2020.3.49f1 and Android toolchain
         id: unity_setup
+        timeout-minutes: 10
         uses: buildalon/unity-setup@v3
         with:
           version-file: None
           unity-version: '2020.3.49f1'
+          install-path: /home/runner/Unity/Hub/Editor
+          # The explicit Actions cache below is saved before compilation can fail.
+          cache-installation: 'false'
           build-targets: Android
           modules: android-sdk-ndk-tools android-open-jdk
           allow-security-alert: 'true'
@@ -167,6 +182,18 @@ jobs:
         run: |
           set -euo pipefail
           test -x "$UNITY_EDITOR_PATH" || { echo '::error::Unity Editor executable not found'; exit 1; }
+          android="$(dirname "$UNITY_EDITOR_PATH")/Data/PlaybackEngines/AndroidPlayer"
+          for tool in "$android/SDK/platform-tools/adb" "$android/NDK/ndk-build" "$android/OpenJDK/bin/java"; do
+            test -x "$tool" || { echo "::error::Incomplete Unity Android installation; required tool missing: $tool"; exit 1; }
+          done
+          test -d "$android/SDK/build-tools" || { echo '::error::Unity Android SDK build-tools are missing'; exit 1; }
+      - name: Save validated Unity and Android installation before compilation
+        if: steps.unity_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        timeout-minutes: 10
+        with:
+          path: /home/runner/Unity/Hub/Editor
+          key: ${{ steps.unity_cache.outputs.cache-primary-key }}
       - name: Activate Unity Personal (returned by the action post step)
         id: unity_license
         uses: buildalon/activate-unity-license@v3
