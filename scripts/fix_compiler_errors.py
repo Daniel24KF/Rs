@@ -1,0 +1,65 @@
+#!/usr/bin/env python3
+"""One bounded retry: qualify known ambiguous Unity Object static calls only.
+Never generate missing game APIs or remove erroring methods. Unknown errors fail.
+"""
+import argparse
+import json
+from pathlib import Path
+import re
+from patch_project import code_mask
+
+
+def fix(project, logs):
+    project = Path(project).resolve()
+    diagnostics = []
+    changed = []
+    candidates = set()
+    for log in Path(logs).rglob('*'):
+        if not log.is_file() or log.suffix.lower() not in ('.log', '.txt'):
+            continue
+        for line in log.read_text(errors='replace').splitlines():
+            if re.search(r'\berror (?:CS\d+|:)', line):
+                diagnostics.append(line[:3000])
+            match = re.search(r'(Assets/.*?\.cs)\((\d+),\d+\): error CS0104:', line)
+            if match and 'UnityEngine.Object' in line and ('System.Object' in line or "'object'" in line):
+                candidates.add((match[1], int(match[2])))
+    for relative, line_number in sorted(candidates):
+        file = (project / relative).resolve()
+        if not file.is_relative_to(project) or not file.is_file():
+            continue
+        text = file.read_text()
+        lines = text.splitlines(keepends=True)
+        if line_number < 1 or line_number > len(lines):
+            continue
+        offsets = [m.start() for m in re.finditer('\n', text)]
+        start = 0 if line_number == 1 else offsets[line_number - 2] + 1
+        end = start + len(lines[line_number - 1])
+        mask = code_mask(text)[start:end]
+        matches = list(re.finditer(r'(?<![\w.:])Object(?=\s*\.\s*(?:Destroy|DestroyImmediate|Instantiate|FindObjectOfType|FindObjectsOfType|DontDestroyOnLoad)\s*(?:<|\())', mask))
+        for match in reversed(matches):
+            text = text[:start + match.start()] + 'UnityEngine.Object' + text[start + match.end():]
+        if matches:
+            file.write_text(text)
+            changed.append(f'{relative}:{line_number}')
+    return {'changed': changed, 'compiler_errors': diagnostics,
+            'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors require manual porting.'}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--project', default='unity_project')
+    parser.add_argument('--logs', default='logs')
+    args = parser.parse_args()
+    report = fix(args.project, args.logs)
+    Path(args.logs).mkdir(exist_ok=True, parents=True)
+    Path(args.logs, 'compiler-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    output = f"changed={'true' if report['changed'] else 'false'}\n"
+    import os
+    if os.getenv('GITHUB_OUTPUT'):
+        with open(os.environ['GITHUB_OUTPUT'], 'a') as stream:
+            stream.write(output)
+    print(output, end='')
+
+
+if __name__ == '__main__':
+    main()

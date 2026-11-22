@@ -1,0 +1,21 @@
+# Proprietary inputs, recovered projects, credentials, and build outputs stay out of Git.
+unity_project/
+work/
+build/
+artifacts/
+logs/
+Library/
+Temp/
+obj/
+*.zip
+*.7z
+*.tar.xz
+*.apk
+*.aab
+*.ulf
+*.alf
+*.jks
+*.keystore
+.env
+__pycache__/
+*.pyc
