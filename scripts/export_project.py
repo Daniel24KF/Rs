@@ -7,17 +7,24 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 
 
 def call(base, route, fields=None, timeout=3600):
     data = None if fields is None else urllib.parse.urlencode(fields).encode()
-    with urllib.request.urlopen(base + route, data=data, timeout=timeout) as response:
-        return response.read()
+    try:
+        with urllib.request.urlopen(base + route, data=data, timeout=timeout) as response:
+            return response.read()
+    except urllib.error.HTTPError as error:
+        body = error.read(4096).decode('utf-8', errors='replace')
+        raise RuntimeError(f'AssetRipper {route} returned HTTP {error.code}: {body}') from error
+    except OSError as error:
+        raise RuntimeError(f'AssetRipper {route} request failed: {error}') from error
 
 
-def main():
+def run():
     parser = argparse.ArgumentParser()
     parser.add_argument('--binary', type=Path, required=True)
     parser.add_argument('--input', type=Path, required=True)
@@ -34,11 +41,11 @@ def main():
         try:
             for _ in range(120):
                 if process.poll() is not None:
-                    raise RuntimeError('AssetRipper exited; see assetripper.log.')
+                    raise RuntimeError(f'AssetRipper exited during startup with code {process.returncode}; see diagnostic tail.')
                 try:
                     call(base, '/', timeout=2)
                     break
-                except OSError:
+                except RuntimeError:
                     time.sleep(1)
             else:
                 raise TimeoutError('AssetRipper did not start in 120 seconds.')
@@ -70,5 +77,35 @@ def main():
                 process.wait()
 
 
+def redact(text):
+    for key, value in os.environ.items():
+        if len(value) >= 4 and any(word in key.upper() for word in ('PASSWORD', 'TOKEN', 'SECRET', 'USERNAME')):
+            text = text.replace(value, '[REDACTED]')
+    return text
+
+
+def main():
+    try:
+        run()
+    except Exception as error:
+        log = Path('logs/assetripper.log')
+        tail = ''
+        if log.is_file():
+            with log.open('rb') as stream:
+                stream.seek(max(0, log.stat().st_size - 4096))
+                tail = stream.read(4096).decode('utf-8', errors='replace')
+        message = redact(f'{type(error).__name__}: {error}')[:5000]
+        tail = redact(tail)
+        Path('logs').mkdir(exist_ok=True)
+        Path('logs/export-failure.json').write_text(json.dumps({'error': message, 'diagnostic_tail': tail}, indent=2) + '\n')
+        def annotation(text):
+            return text.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print('::error::AssetRipper export failed: ' + annotation(message))
+        if tail:
+            print('::error::AssetRipper diagnostic tail: ' + annotation(tail))
+        return 1
+    return 0
+
+
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())
