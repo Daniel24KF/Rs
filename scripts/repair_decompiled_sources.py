@@ -120,8 +120,19 @@ def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.j
             if count:
                 tile.write_text(updated)
                 changes[TILE] = count
-    for name, seed in (('TextureAsset', 1120554560), ('PrefabAsset', -710470044)):
-        file = project / f'Assets/Scripts/Assembly-CSharp/MapEditor/{name}.cs'
+    # Exact file/seed pairs inspected in runs #23 and #24; no blanket rewrites.
+    hashes = (
+        ('MapEditor/TextureAsset.cs', 1120554560),
+        ('MapEditor/PrefabAsset.cs', -710470044),
+        ('MapEditor/AudioAsset.cs', 876241793),
+        ('MapEditor/BiomeAsset.cs', 1825854281),
+        ('MapEditor/BiomeTerrainSettings.cs', 575893102),
+        ('MapEditor/CircleRenderer.cs', -370766270),
+        ('Lua/ObjectCache.cs', 1781202625),
+        ('MoonSharp/Interpreter/Interop/CustomConvertersCollection.cs', -1781160927),
+    )
+    for relative, seed in hashes:
+        file = project / 'Assets/Scripts/Assembly-CSharp' / relative
         if file.is_file() and file.resolve().is_relative_to(project / 'Assets'):
             text = file.read_text(encoding='utf-8-sig')
             updated, count = repair_hash(text, seed)

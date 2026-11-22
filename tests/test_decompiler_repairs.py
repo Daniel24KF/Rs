@@ -90,6 +90,21 @@ public static ref T Unbox<T>(object box) where T : struct { return ref (T)box; }
         self.assertEqual(repair_hash(updated, 1120554560), (updated, 0))
         self.assertEqual(repair_hash(text, -710470044), (text, 0))
 
+    def test_inspected_nested_lua_hash_and_map_hash_files_are_repaired(self):
+        import tempfile
+        from repair_decompiled_sources import repair
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for relative, seed in (('MapEditor/AudioAsset.cs', 876241793), ('Lua/ObjectCache.cs', 1781202625), ('MoonSharp/Interpreter/Interop/CustomConvertersCollection.cs', -1781160927)):
+                file = root / 'Assets/Scripts/Assembly-CSharp' / relative
+                file.parent.mkdir(parents=True, exist_ok=True)
+                file.write_text(f'public override int GetHashCode() {{ return ({seed} * -1521134295 + value); }}')
+            changed = repair(root, root / 'report.json')
+            self.assertEqual(len(changed), 3)
+            for relative in changed:
+                self.assertIn('return unchecked(', (root / relative).read_text())
+            self.assertEqual(repair(root, root / 'report.json'), {})
+
     def test_unknown_accessor_body_or_commented_shape_is_untouched(self):
         for text in ('[SpecialName] Transform ICanvasElement.get_transform() { return other.transform; }', '// [SpecialName] Transform ICanvasElement.get_transform() { return base.transform; }'):
             self.assertEqual(repair_tmp(text), (text, 0))

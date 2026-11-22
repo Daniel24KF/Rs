@@ -78,6 +78,7 @@ namespace Steamworks
         { if (origins != null) Array.Clear(origins, 0, origins.Length); return 0; }
         public static string GetStringForActionOrigin(EInputActionOrigin origin) { return string.Empty; }
         public static string GetGlyphForActionOrigin_Legacy(EInputActionOrigin origin) { return string.Empty; }
+        public static string GetGlyphPNGForActionOrigin(EInputActionOrigin origin, ESteamInputGlyphSize size, uint flags) { return string.Empty; }
         public static ESteamInputType GetInputTypeForHandle(InputHandle_t handle) { return default(ESteamInputType); }
         public static InputHandle_t GetControllerForGamepadIndex(int index) { return default(InputHandle_t); }
         public static int GetGamepadIndexForController(InputHandle_t handle) { return -1; }
