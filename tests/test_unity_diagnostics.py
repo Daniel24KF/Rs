@@ -23,6 +23,15 @@ class UnityDiagnosticsTests(unittest.TestCase):
             self.assertNotIn('secret-value', text)
             self.assertLessEqual(len(text), 16000)
 
+    def test_startup_noise_does_not_hide_distinct_compiler_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp, 'unity.log')
+            log.write_text('Audio failed: benign\n' * 50 + 'Assets/A.cs(1,2): error CS0234: missing dependency\n' * 100 + 'Assets/B.cs(2,3): error CS0012: second dependency\n' + 'ordinary import\n' * 500)
+            text = report(log)
+            self.assertIn('error CS0234', text)
+            self.assertIn('error CS0012', text)
+            self.assertNotIn('Audio failed', text)
+
     def test_missing_log(self):
         self.assertIn('did not create', report('/nonexistent/unity.log'))
 
