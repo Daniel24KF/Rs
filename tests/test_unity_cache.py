@@ -38,6 +38,21 @@ class UnityInstallationCacheTests(unittest.TestCase):
         self.assertLess(self.workflow.index('- name: Validate installed host Editor'), self.workflow.index('uses: actions/cache/save@v4'))
         self.assertLess(self.workflow.index('uses: actions/cache/save@v4'), self.workflow.index('uses: buildalon/activate-unity-license@v3'))
 
+    def test_cached_editor_restores_host_libraries_before_setup(self):
+        step = self.step('Restore Linux system dependencies for cached Unity')
+        self.assertIn("if: steps.unity_cache.outputs.cache-hit == 'true'", step)
+        self.assertIn('timeout-minutes: 10', step)
+        self.assertIn('bash scripts/install_cached_unity_runtime.sh', step)
+        self.assertLess(self.workflow.index('- name: Restore Linux system dependencies'), self.workflow.index('- name: Install host Unity'))
+        script = (ROOT / 'scripts/install_cached_unity_runtime.sh').read_text()
+        self.assertIn('82e424d50e144320319414a1964d3a980abde4bc39fc7d8c2885819328cb5cb4', script)
+        self.assertIn('sha256sum --check --status', script)
+        self.assertIn('Pin-Priority: 100', script)
+        self.assertIn('GITHUB_ACTIONS', script)
+        validate = self.step('Validate installed host Editor')
+        self.assertIn('ldd "$UNITY_EDITOR_PATH"', validate)
+        self.assertIn('shared libraries are missing', validate)
+
     def test_complete_android_tools_required_before_save(self):
         validate = self.step('Validate installed host Editor')
         for tool in ('SDK/platform-tools/adb', 'NDK/ndk-build', 'OpenJDK/bin/java', 'SDK/build-tools'):

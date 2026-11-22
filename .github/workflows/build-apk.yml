@@ -166,6 +166,10 @@ jobs:
           key: unity-${{ runner.os }}-${{ runner.arch }}-2020.3.49f1-android-sdk-ndk-jdk-v1
           # Exact match only: never restore another Editor/module combination.
           enableCrossOsArchive: false
+      - name: Restore Linux system dependencies for cached Unity
+        if: steps.unity_cache.outputs.cache-hit == 'true'
+        timeout-minutes: 10
+        run: bash scripts/install_cached_unity_runtime.sh
       - name: Install host Unity 2020.3.49f1 and Android toolchain
         id: unity_setup
         timeout-minutes: 10
@@ -185,6 +189,12 @@ jobs:
         run: |
           set -euo pipefail
           test -x "$UNITY_EDITOR_PATH" || { echo '::error::Unity Editor executable not found'; exit 1; }
+          ldd "$UNITY_EDITOR_PATH" > logs/unity-linker.txt 2>&1
+          if grep -q 'not found' logs/unity-linker.txt; then
+            missing="$(grep 'not found' logs/unity-linker.txt | head -20 | tr '\n' ' ')"
+            echo "::error::Unity Editor shared libraries are missing: $missing"
+            exit 1
+          fi
           android="$(dirname "$UNITY_EDITOR_PATH")/Data/PlaybackEngines/AndroidPlayer"
           for tool in "$android/SDK/platform-tools/adb" "$android/NDK/ndk-build" "$android/OpenJDK/bin/java"; do
             test -x "$tool" || { echo "::error::Incomplete Unity Android installation; required tool missing: $tool"; exit 1; }

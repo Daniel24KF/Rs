@@ -16,8 +16,11 @@ status=0
   -projectPath "$workspace/unity_project" \
   -buildTarget Android \
   -executeMethod RFMobile.Editor.MobileBuild.Build \
-  -logFile "$log" || status=$?
+  -logFile "$log" > "$log.launcher.log" 2>&1 || status=$?
 if (( status != 0 )); then
   python3 scripts/report_unity_failure.py "$log" || true
+  if [[ -s "$log.launcher.log" ]]; then
+    python3 scripts/report_unity_failure.py "$log.launcher.log" || true
+  fi
 fi
 exit "$status"
