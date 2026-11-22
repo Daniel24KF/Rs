@@ -32,6 +32,20 @@ class UnityDiagnosticsTests(unittest.TestCase):
             self.assertIn('error CS0012', text)
             self.assertNotIn('Audio failed', text)
 
+    def test_source_context_stays_inside_assets_and_is_bounded(self):
+        from report_unity_failure import source_context
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp, 'project')
+            (project / 'Assets').mkdir(parents=True)
+            (project / 'Assets/A.cs').write_text('\n'.join('fixture line ' + str(i) for i in range(100)))
+            log = Path(tmp, 'unity.log')
+            log.write_text('Assets/A.cs(50,2): error CS0208: fixture\n' * 4 + 'Assets/../../outside.cs(1,2): error CS0208: fixture\n')
+            contexts = source_context(log, project)
+            self.assertEqual(len(contexts), 1)
+            self.assertIn('50: fixture line 49', contexts[0])
+            self.assertNotIn('fixture line 0', contexts[0])
+            self.assertLessEqual(len(contexts[0]), 7000)
+
     def test_missing_log(self):
         self.assertIn('did not create', report('/nonexistent/unity.log'))
 

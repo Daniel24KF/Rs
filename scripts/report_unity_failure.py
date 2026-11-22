@@ -28,16 +28,54 @@ def report(log):
     return redact('Selected Unity errors:\n' + '\n'.join(errors) + '\nUnity log tail:\n' + tail)[:16000]
 
 
+def source_context(log, project=Path('unity_project')):
+    """Bounded private context for real CS errors; never follow paths outside Assets."""
+    project = Path(project).resolve()
+    assets = (project / 'Assets').resolve()
+    contexts, seen = [], set()
+    if not Path(log).is_file():
+        return contexts
+    with Path(log).open(errors='replace') as stream:
+        for line in stream:
+            match = re.search(r'(Assets/[^\r\n]+?\.cs)\((\d+),\d+\): error CS\d+:', line)
+            if not match:
+                continue
+            relative, number = match.group(1), int(match.group(2))
+            file = (project / relative).resolve()
+            if not file.is_relative_to(assets) or not file.is_file() or (relative, number) in seen:
+                continue
+            seen.add((relative, number))
+            if len(seen) > 12 or file.stat().st_size > 4 * 1024 * 1024:
+                continue
+            lines = file.read_text(errors='replace').splitlines()
+            selected = set(range(max(0, number - 10), min(len(lines), number + 9)))
+            # CS0079 often needs the explicit event accessor and its backing field.
+            event = re.search(r"event '[^']+\.([A-Za-z_][A-Za-z_0-9]*)'", line)
+            if event:
+                for index, text in enumerate(lines):
+                    if re.search(r'\bevent\b.*\b' + re.escape(event.group(1)) + r'\b', text):
+                        selected.update(range(max(0, index - 4), min(len(lines), index + 35)))
+                        break
+            snippet = relative + '\n' + '\n'.join(f'{i + 1}: {lines[i]}' for i in sorted(selected))
+            contexts.append(redact(snippet)[:7000])
+    return contexts
+
+
+def emit(prefix, message):
+    for offset in range(0, len(message), 3000):
+        part = message[offset:offset + 3000]
+        part = part.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print('::error::' + prefix + part)
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('log', type=Path)
     args = parser.parse_args()
-    message = report(args.log)
     # Separate annotations stay readable through gh run watch's per-message truncation.
-    for offset in range(0, len(message), 3000):
-        part = message[offset:offset + 3000]
-        part = part.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-        print('::error::Unity build failure diagnostics: ' + part)
+    emit('Unity build failure diagnostics: ', report(args.log))
+    for context in source_context(args.log):
+        emit('Unity compiler source context: ', context)
 
 
 if __name__ == '__main__':
