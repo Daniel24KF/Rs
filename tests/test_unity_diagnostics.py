@@ -54,6 +54,11 @@ class UnityDiagnosticsTests(unittest.TestCase):
             editor = Path(tmp, 'fake-editor')
             editor.write_text('#!/bin/sh\nexit 37\n')
             editor.chmod(0o755)
-            result = subprocess.run(['bash', 'scripts/build_android.sh', str(Path(tmp, 'unity.log'))], cwd=ROOT, env={**os.environ, 'UNITY_EDITOR_PATH': str(editor)}, capture_output=True, text=True)
+            for tool in ('SDK/platform-tools/adb', 'NDK/ndk-build', 'OpenJDK/bin/java'):
+                path = Path(tmp) / 'Data/PlaybackEngines/AndroidPlayer' / tool
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('#!/bin/sh\nexit 0\n')
+                path.chmod(0o755)
+            result = subprocess.run(['bash', 'scripts/build_android.sh', str(Path(tmp, 'unity.log'))], cwd=ROOT, env={**os.environ, 'UNITY_EDITOR_PATH': str(editor), 'HOME': tmp}, capture_output=True, text=True)
             self.assertEqual(result.returncode, 37, result.stderr)
             self.assertIn('::error::Unity build failure diagnostics:', result.stdout)

@@ -93,11 +93,16 @@ class HostBuildTests(unittest.TestCase):
                               'Path(os.environ["CAPTURE_FILE"]).write_text(json.dumps(sys.argv[1:]))\n'
                               'sys.exit(int(os.environ["MOCK_EXIT"]))\n')
             editor.chmod(0o755)
+            for tool in ('SDK/platform-tools/adb', 'NDK/ndk-build', 'OpenJDK/bin/java'):
+                path = root / 'Data/PlaybackEngines/AndroidPlayer' / tool
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('#!/bin/sh\nexit 0\n')
+                path.chmod(0o755)
             for status, log in ((0, 'logs/unity-first.log'), (23, 'logs/retry trace.log')):
                 with self.subTest(status=status):
                     env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
                            'UNITY_EDITOR_PATH': str(editor), 'CAPTURE_FILE': str(capture),
-                           'MOCK_EXIT': str(status)}
+                           'MOCK_EXIT': str(status), 'HOME': tmp}
                     result = subprocess.run(['bash', str(ROOT / 'scripts/build_android.sh'), log],
                                             cwd=root, env=env, text=True, capture_output=True)
                     self.assertEqual(result.returncode, status, result.stderr)

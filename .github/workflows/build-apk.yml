@@ -219,6 +219,7 @@ jobs:
           return-license: always
       - name: Compile ARM64 IL2CPP APK on the host
         id: unity
+        timeout-minutes: 55
         continue-on-error: true
         env:
           UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
@@ -229,6 +230,7 @@ jobs:
         run: python3 scripts/fix_compiler_errors.py
       - name: Retry once only after a recognized fix
         id: retry
+        timeout-minutes: 55
         if: steps.unity.outcome == 'failure' && steps.autofix.outputs.changed == 'true'
         env:
           UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
