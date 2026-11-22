@@ -6,13 +6,15 @@
 
 The workflows are configured for the existing **private `Daniel24KF/Rs` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/Rs'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
 
-All session work remains on `arena/401245c5-rs`. Merge the pull request to make the manual workflows available on the default branch, then configure the licensing and runner prerequisites below. Pushing or merging these files does not automatically trigger a build.
+This update is based on `Rs` main at `da0ed97` and developed on `arena/770f9938-rs`. The build runs directly on the Ubuntu host using Buildalon to install and activate Unity Personal. Configure the two account secrets and runner prerequisites below. Pushing or merging these files does not automatically trigger a build; both workflows are manual-only.
 
 ## What is included
 
 ```
 .github/workflows/build-apk.yml
 .github/workflows/request-activation.yml
+scripts/check_unity_license.sh
+scripts/build_android.sh
 scripts/export_project.py
 scripts/patch_project.py
 scripts/fix_compiler_errors.py
@@ -29,7 +31,8 @@ tests/test_pipeline.py
 - Local mod discovery adapters for literal RFC/RFL filesystem scans in `ModManager`. Unrecognized discovery implementations are reported for manual integration. Existing deserialization remains the game's responsibility.
 - File/memory AssetBundle loader hooks (sync and async) and scene material fallback passes. Unsupported/custom PC shaders are approximated with `Standard` or `Mobile/Diffuse`, with basic color/texture preservation.
 - A 1920×1080 scale-with-screen-size touch Canvas, safe-area anchors, independent pointer ownership and four context panels: infantry, ground vehicles, helicopters and fixed-wing aircraft. `SteelInput.GetAxis/GetButton/GetButtonDown/GetButtonUp` call sites are bridged where recognized; unrecognized aliases/overloads need inspection. The original input class is not recursively rewritten.
-- A version-specific Unity Editor build method: Android ARM64 only, IL2CPP, Vulkan first/GLES3 fallback, multithreaded rendering, ASTC 6×6 overrides, APK output (not AAB), and fallback shader retention. Uses `game-ci/unity-builder@v4` with `androidExportType: androidPackage`; `androidAppBundle: false` is not a supported input on the current action.
+- Host-runner Unity setup with `buildalon/unity-setup@v3` (2020.3.49f1, Android SDK/NDK and OpenJDK), Ubuntu shared libraries, and Personal activation through `buildalon/activate-unity-license@v3`. Only the username and password secrets are used; the action's post hook is configured with `return-license: always`.
+- A version-specific Unity Editor build method: Android ARM64 only, IL2CPP, Vulkan first/GLES3 fallback, multithreaded rendering, ASTC 6×6 overrides, APK output (not AAB), and fallback shader retention. `scripts/build_android.sh` invokes the installed `"$UNITY_EDITOR_PATH" -batchmode -quit -nographics` with the Android target and `RFMobile.Editor.MobileBuild.Build` method. The first attempt and bounded retry share this helper; neither uses Docker or GameCI Builder.
 - One bounded compiler-error repair/retry: qualify known ambiguous `UnityEngine.Object` static calls. It does **not** erase methods, invent missing APIs, add arbitrary `dynamic` stubs, or hide unresolved errors.
 - APK existence/ARM64 IL2CPP checks, SHA-256, and authenticated private Actions artifacts with three-day retention. No Releases, Pages, external Filebin upload, extracted-asset commit, or public mirror.
 
@@ -51,26 +54,41 @@ GPU detection accepts Adreno strings containing `750` (including `Adreno (TM) 75
 ## Before running
 
 1. **Keep the repository private.** Workflows refuse public repositories and any repository other than `Daniel24KF/Rs`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
-2. **Provision an adequate runner.** `ubuntu-latest` is a label, not a 16 GB guarantee, especially for private repositories. The build checks actual RAM and at least 45 GiB free disk before downloading. Default minimum RAM is 14 GiB. Configure an eligible GitHub larger runner and enter its label if needed. Lowering the threshold can OOM; even 16 GB cannot guarantee AssetRipper will fit. Private Actions minutes, storage and larger runners may be billed. No automatic purchases are made.
+2. **Provision an adequate runner.** `ubuntu-latest` is a label, not a 16 GB guarantee, especially for private repositories. The first step runs `jlumbroso/free-disk-space@main`, preserving Android and the tool cache but removing swap (`android: false`, `tool-cache: false`, `swap-storage: true`). It runs before checkout, host Unity installation or archive downloads. The build then checks actual RAM and at least 45 GiB free disk before downloading. Removing swap increases OOM risk; cleanup frees SSD space, not RAM. Default minimum RAM is 14 GiB. Configure an eligible GitHub larger runner and enter its label if needed. Lowering the threshold can OOM; even 16 GB cannot guarantee AssetRipper will fit. Private Actions minutes, storage and larger runners may be billed. No automatic purchases are made.
 3. **Use a trusted archive.** Optionally enter its known SHA-256 (strongly recommended). Never build unknown/untrusted recovered code while supplying Unity licensing credentials: Unity can execute Editor scripts during import. The download URL is visible to people who can see this private workflow/run; do not put bearer tokens in it.
 4. **Check the original engine version.** The workflow records it in `source-version.txt`. Unity 2020.3.49f1 is requested explicitly, but downgrading a newer game export can be unsupported. The patcher warns; changing a version file does not convert serialized formats.
-5. **Supply valid Unity licensing.** See below. A Steam game license is not a Unity Editor build license.
+5. **Configure Unity Personal credentials and eligibility.** See below. A Steam game license is not a Unity Editor build license.
 6. **Expect source-level port work.** Decompiled C# can contain invalid constructs, platform APIs and missing dependencies. Steam stubs cannot be comprehensive without the real exported API surface. Separate `.asmdef` assemblies, plugins, input overloads, alternate mod-discovery paths and scenes need manual inspection when diagnostics identify them. If no enabled scenes are recovered, the build stops rather than inventing scene order.
 
-## Unity licensing: important correction
+## Unity Personal activation on the host
 
-The requested `game-ci/unity-request-activation-file@v2` is **deprecated**. Its current `src/index.ts` unconditionally fails and points to [GameCI activation instructions](https://game.ci/docs/github/activation). It does not currently accept a working `unityVersion` input. Therefore a guaranteed one-click **free Personal `.ulf`** path cannot honestly be promised.
+Set only these repository Actions secrets in **`Daniel24KF/Rs`**:
 
-`request-activation.yml` contains the requested v2 action behind an **off-by-default diagnostic option**. The useful legacy attempt instead runs the Unity **2020.3.49f1** container's `-createManualActivationFile` command directly and uploads an ALF only if one actually exists. The workflow still fails if no ALF is generated. The image/tag and licensing server availability have not been runtime-tested here.
+- **`UNITY_USERNAME`**: the email address for your Unity ID.
+- **`UNITY_PASSWORD`**: the password for that Unity ID.
 
-If Unity still permits manual activation for your account/license:
+The preflight checks only these two values for presence, without printing their contents. The activation action receives them directly as inputs (they are not passed into the game build command):
 
-1. On your phone, open the private repository → **Actions** → **Request legacy Unity activation file** → **Run workflow**. Leave the deprecated-action option off.
-2. Download and extract the private `Unity-2020.3.49f1-activation-request` artifact. Treat its hardware/account data as sensitive.
-3. Visit <https://license.unity3d.com/manual>, upload the `.alf`, and follow Unity's instructions **if your license supports this path**. If Unity refuses Personal/manual activation, use its currently supported CI licensing method; generating another ALF does not override that policy.
-4. Store the full valid `.ulf` contents as repository Actions secret **`UNITY_LICENSE`** under Settings → Secrets and variables → Actions. Where required by GameCI's supported activation method, also set **`UNITY_EMAIL`** and **`UNITY_PASSWORD`**. Enter these only into GitHub Secrets, never chat, source files or workflow-dispatch fields.
+```yaml
+- uses: buildalon/activate-unity-license@v3
+  with:
+    license: personal
+    username: ${{ secrets.UNITY_USERNAME }}
+    password: ${{ secrets.UNITY_PASSWORD }}
+    return-license: always
+```
 
-The build workflow currently requires `UNITY_LICENSE`. A supported serial/license-server setup may require deliberate changes to that preflight and GameCI environment; it is not automatically provisioned. If the license request workflow fails, inspect its private job logs and current GameCI guidance. No licensing checks are bypassed.
+Unity is installed on the same host with `buildalon/unity-setup@v3`, `unity-version: '2020.3.49f1'`, `build-targets: Android`, and the Android SDK/NDK/OpenJDK modules. The setup action exports the Editor executable and exposes `unity-editor-path`; the workflow passes that output as `UNITY_EDITOR_PATH` to both build attempts. Ubuntu GTK/ALSA library names are selected with a `t64` fallback for newer runners.
+
+No pre-generated license-file secret, licensing server, or serial is required by this workflow. Buildalon's Personal activation path still depends on Unity account eligibility, accepted terms, available seats, service/network availability, and compatibility with this Editor version. Configuration checks and mocked tests do not prove activation will succeed for an account. Do not paste credentials into chat or commit them.
+
+The activation action provides its own post hook, which runs after the job's normal steps even when a later build step fails. Explicit `return-license: always` requests license return for Personal rather than the action's automatic shared-runner behavior. Return is best-effort: runner loss or an external licensing-service failure can still require seat cleanup in the Unity account. No second activation or competing manual return command is added.
+
+**Security note:** the requested `allow-security-alert: 'true'` deliberately permits installing an old Editor flagged by Unity. It does not patch that Editor. Build only trusted recovered projects/archives, use an isolated ephemeral runner where possible, and review Unity's advisories before using it. Runtime extraction and all Unity execution stay on Actions, never in Arena.
+
+### Optional legacy activation workflow
+
+`request-activation.yml` remains an independent manual legacy diagnostic, guarded to this same private repository. It is **not needed** for the APK workflow. Its deprecated GameCI action is off by default; its alternative attempts to create an ALF. An ALF is not a license, and support for manual activation is account/version dependent. The host Personal build does not consume that artifact.
 
 ## Run the build from a phone
 
@@ -100,6 +118,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **16 passing tests** covering exact private-repository workflow guards, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **22 passing tests** covering exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
 Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.
