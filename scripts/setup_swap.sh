@@ -6,7 +6,11 @@ if [[ "${GITHUB_ACTIONS:-}" != true || "${RUNNER_OS:-}" != Linux ]]; then
   exit 1
 fi
 : "${RUNNER_TEMP:?RUNNER_TEMP must identify the runner temporary directory}"
-size_gib=16
+size_gib="${RF_SWAP_SIZE_GIB:-16}"
+case "$size_gib" in
+  4|16) ;;
+  *) echo '::error::Only the 16 GiB export or 4 GiB build swap profiles are supported.'; exit 1 ;;
+esac
 size_bytes=$((size_gib * 1024 * 1024 * 1024))
 # Prefer a separately mounted /mnt when it has enough space. Otherwise account
 # explicitly for the file on the runner's normal temporary filesystem.
@@ -16,7 +20,7 @@ if mountpoint -q /mnt && (( $(free_bytes /mnt) >= size_bytes + 2 * 1024**3 )); t
   swap_dir=/mnt
 fi
 if (( $(free_bytes "$swap_dir") < size_bytes + 2 * 1024**3 )); then
-  echo '::error::Not enough space for a 16 GiB swap file plus 2 GiB reserve. Use a runner with more storage.'
+  echo "::error::Not enough space for a ${size_gib} GiB swap file plus 2 GiB reserve. Use a runner with more storage."
   exit 1
 fi
 swap_file="$swap_dir/rf-mobile-build.swap"
@@ -50,7 +54,7 @@ swapon --show --bytes
 free -h
 df -h . "$swap_dir"
 remaining=$(free_bytes .)
-echo "::notice::Provisioned 16 GiB swap; workspace free disk after allocation is $((remaining / 1024**3)) GiB. The 28 GiB preflight is measured before allocating swap."
+echo "::notice::Provisioned ${size_gib} GiB swap; workspace free disk after allocation is $((remaining / 1024**3)) GiB. The 28 GiB preflight is measured before allocating swap."
 if (( remaining < 28 * 1024**3 )); then
   echo '::warning::Swap consumes runner storage: less than 28 GiB remains for Unity and extraction. This is an opt-in constrained-runner attempt; disk exhaustion is still possible.'
 fi

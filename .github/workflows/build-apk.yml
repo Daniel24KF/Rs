@@ -98,30 +98,6 @@ jobs:
             exit 1
           fi
           rm work/Ravenfield.zip
-      - name: Install host Unity 2020.3.49f1 and Android toolchain
-        id: unity_setup
-        uses: buildalon/unity-setup@v3
-        with:
-          version-file: None
-          unity-version: '2020.3.49f1'
-          build-targets: Android
-          modules: android-sdk-ndk-tools android-open-jdk
-          allow-security-alert: 'true'
-      - name: Validate installed host Editor
-        env:
-          UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
-        run: |
-          set -euo pipefail
-          test -x "$UNITY_EDITOR_PATH" || { echo '::error::Unity Editor executable not found'; exit 1; }
-      - name: Activate Unity Personal (returned by the action post step)
-        id: unity_license
-        uses: buildalon/activate-unity-license@v3
-        with:
-          license: personal
-          username: ${{ secrets.UNITY_USERNAME }}
-          password: ${{ secrets.UNITY_PASSWORD }}
-          # The action has a post hook (default always()); force return even for Personal.
-          return-license: always
       - name: Download verified AssetRipper release asset
         env:
           GH_TOKEN: ${{ github.token }}
@@ -164,6 +140,47 @@ jobs:
           df -h .
       - name: Apply original mobile interoperability patches
         run: python3 scripts/patch_project.py
+      - name: Reclaim export swap storage before installing Unity
+        id: build_swap
+        env:
+          RF_SWAP_FILE: ${{ steps.swap.outputs.swap_file }}
+          RF_SWAP_SIZE_GIB: '4'
+        run: |
+          set -euo pipefail
+          # AssetRipper has exited, and raw/tool inputs have been deleted.
+          test -n "$RF_SWAP_FILE"
+          if ! sudo swapoff "$RF_SWAP_FILE"; then
+            echo '::error::Could not safely release export swap; refusing to resize an active swap file.'
+            exit 1
+          fi
+          sudo rm -f -- "$RF_SWAP_FILE"
+          bash scripts/setup_swap.sh
+          sudo apt-get clean
+          df -h .
+      - name: Install host Unity 2020.3.49f1 and Android toolchain
+        id: unity_setup
+        uses: buildalon/unity-setup@v3
+        with:
+          version-file: None
+          unity-version: '2020.3.49f1'
+          build-targets: Android
+          modules: android-sdk-ndk-tools android-open-jdk
+          allow-security-alert: 'true'
+      - name: Validate installed host Editor
+        env:
+          UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
+        run: |
+          set -euo pipefail
+          test -x "$UNITY_EDITOR_PATH" || { echo '::error::Unity Editor executable not found'; exit 1; }
+      - name: Activate Unity Personal (returned by the action post step)
+        id: unity_license
+        uses: buildalon/activate-unity-license@v3
+        with:
+          license: personal
+          username: ${{ secrets.UNITY_USERNAME }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+          # The action has a post hook (default always()); force return even for Personal.
+          return-license: always
       - name: Compile ARM64 IL2CPP APK on the host
         id: unity
         continue-on-error: true
@@ -219,9 +236,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 3
       - name: Release workflow-owned swap file
-        if: always() && steps.swap.outcome == 'success'
+        if: always() && (steps.swap.outcome == 'success' || steps.build_swap.outcome == 'success')
         env:
-          RF_SWAP_FILE: ${{ steps.swap.outputs.swap_file }}
+          RF_SWAP_FILE: ${{ steps.build_swap.outputs.swap_file || steps.swap.outputs.swap_file }}
         run: |
           set -euo pipefail
           if [[ -z "$RF_SWAP_FILE" ]]; then exit 0; fi

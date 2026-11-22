@@ -60,8 +60,8 @@ class WorkflowGuardTests(unittest.TestCase):
             self.assertIn(setting, text)
         self.assertLess(text.index('uses: buildalon/unity-setup@v3'),
                         text.index('uses: buildalon/activate-unity-license@v3'))
-        self.assertLess(text.index('uses: buildalon/activate-unity-license@v3'),
-                        text.index('- name: Export recovered Unity project'))
+        self.assertLess(text.index('- name: Export recovered Unity project'),
+                        text.index('uses: buildalon/activate-unity-license@v3'))
         for library in ('libgl1', 'libglu1-mesa', 'libgtk-3-0', 'libasound2', 'libnss3', 'libgbm1'):
             self.assertIn(library, text)
 
