@@ -10,9 +10,14 @@ workspace="$(pwd)"
 log="${1:-logs/unity-first.log}"
 if [[ "$log" != /* ]]; then log="$workspace/$log"; fi
 mkdir -p "$(dirname "$log")"
-# exec preserves Unity's failure status for the workflow's bounded repair/retry.
-exec "$UNITY_EDITOR_PATH" -batchmode -quit -nographics \
+# Preserve Unity's status while surfacing bounded private diagnostics on failure.
+status=0
+"$UNITY_EDITOR_PATH" -batchmode -quit -nographics \
   -projectPath "$workspace/unity_project" \
   -buildTarget Android \
   -executeMethod RFMobile.Editor.MobileBuild.Build \
-  -logFile "$log"
+  -logFile "$log" || status=$?
+if (( status != 0 )); then
+  python3 scripts/report_unity_failure.py "$log" || true
+fi
+exit "$status"
