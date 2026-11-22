@@ -84,6 +84,20 @@ def repair_tile(text, int3_source):
     return text[:match.start()] + replacement + text[match.end():], 1
 
 
+def repair_hash(text, seed):
+    mask = code_mask(text)
+    pattern = r'public override int GetHashCode\(\)\s*\{\s*return\s+([^;]+);\s*\}'
+    matches = list(re.finditer(pattern, mask))
+    if len(matches) != 1:
+        return text, 0
+    match = matches[0]
+    expression = match.group(1)
+    if expression.strip().startswith('unchecked') or str(seed) not in expression or '* -1521134295' not in expression:
+        return text, 0
+    start, end = match.span(1)
+    return text[:start] + 'unchecked(' + text[start:end] + ')' + text[end:], 1
+
+
 def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.json')):
     project = Path(project).resolve()
     changes = {}
@@ -106,6 +120,14 @@ def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.j
             if count:
                 tile.write_text(updated)
                 changes[TILE] = count
+    for name, seed in (('TextureAsset', 1120554560), ('PrefabAsset', -710470044)):
+        file = project / f'Assets/Scripts/Assembly-CSharp/MapEditor/{name}.cs'
+        if file.is_file() and file.resolve().is_relative_to(project / 'Assets'):
+            text = file.read_text(encoding='utf-8-sig')
+            updated, count = repair_hash(text, seed)
+            if count:
+                file.write_text(updated)
+                changes[str(file.relative_to(project))] = count
     report = Path(report)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({'repairs': changes, 'note': 'Only inspected explicit event, ICanvasElement accessor, and Unsafe forwarding shapes are repaired.'}, indent=2) + '\n')

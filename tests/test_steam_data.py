@@ -16,6 +16,18 @@ class SteamDataTests(unittest.TestCase):
             self.assertFalse(data_only('namespace Steamworks { ' + declaration + ' }'))
         self.assertFalse(data_only('namespace Game { public struct Handle {} }'))
 
+    def test_expanded_platform_shim_does_not_claim_success_or_entitlement(self):
+        text = (ROOT / 'templates/Mobile/SteamworksShim.cs').read_text()
+        self.assertNotIn('return true;', text)
+        self.assertNotIn('DllImport', text)
+        for method in ('GetFriendCount', 'GetFriendByIndex', 'GetFriendPersonaName', 'CreateItem', 'SubmitItemUpdate', 'StartItemUpdate', 'GetQueryUGCPreviewURL', 'GetConnectedControllers', 'GetAnalogActionOrigins', 'GetDigitalActionOrigins'):
+            self.assertIn(method + '(', text)
+        self.assertIn('Init(bool bExplicitlyCallRunFrame) { return false; }', text)
+        self.assertIn('processed = 0; total = 0;', text)
+        self.assertIn('return UGCQueryHandle_t.Invalid;', text)
+        self.assertIn('return UGCUpdateHandle_t.Invalid;', text)
+        self.assertIn('return SteamAPICall_t.Invalid;', text)
+
     def test_managed_dto_codec_allowed_but_api_context_helper_rejected(self):
         self.assertTrue(data_only('namespace Steamworks { public struct Detail { public string Name() { return InteropHelp.ByteArrayToStringUTF8(buffer); } } }'))
         self.assertFalse(data_only('namespace Steamworks { public struct Detail { public void Run() { InteropHelp.TestIfAvailableClient(); } } }'))

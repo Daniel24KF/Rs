@@ -4,7 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from repair_decompiled_sources import repair_tile, repair_tmp, repair_unsafe, repair_zip
+from repair_decompiled_sources import repair_hash, repair_tile, repair_tmp, repair_unsafe, repair_zip
 
 
 class DecompiledRepairTests(unittest.TestCase):
@@ -81,6 +81,14 @@ public static ref T Unbox<T>(object box) where T : struct { return ref (T)box; }
         self.assertEqual(repair_tile(text, '// ' + operator), (text, 0))
         self.assertEqual(repair_tile(text, ''), (text, 0))
         self.assertEqual(repair_tile('// ' + text, operator), ('// ' + text, 0))
+
+    def test_inspected_hash_uses_unchecked_wrapping_without_changing_formula(self):
+        text = 'public override int GetHashCode() { return ((1120554560 * -1521134295 + id) * -1521134295 + path); }'
+        updated, count = repair_hash(text, 1120554560)
+        self.assertEqual(count, 1)
+        self.assertIn('return unchecked(((1120554560 * -1521134295 + id) * -1521134295 + path));', updated)
+        self.assertEqual(repair_hash(updated, 1120554560), (updated, 0))
+        self.assertEqual(repair_hash(text, -710470044), (text, 0))
 
     def test_unknown_accessor_body_or_commented_shape_is_untouched(self):
         for text in ('[SpecialName] Transform ICanvasElement.get_transform() { return other.transform; }', '// [SpecialName] Transform ICanvasElement.get_transform() { return base.transform; }'):
