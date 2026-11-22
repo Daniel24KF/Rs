@@ -1,4 +1,6 @@
 import importlib.util
+import json
+import re
 from pathlib import Path
 import os
 import stat
@@ -17,7 +19,7 @@ from validate_archive import validate
 
 class WorkflowGuardTests(unittest.TestCase):
     def test_workflows_require_exact_private_repository(self):
-        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/dummywar-android'"
+        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'"
         for name in ('build-apk.yml', 'request-activation.yml'):
             with self.subTest(workflow=name):
                 text = (ROOT / '.github/workflows' / name).read_text()
@@ -26,28 +28,49 @@ class WorkflowGuardTests(unittest.TestCase):
                 self.assertEqual(job_guards, [expected])
                 self.assertNotIn('rf-mobile-private', text)
 
-    def test_build_and_retry_use_server_and_username_secrets(self):
+    def test_host_build_and_retry_use_editor_output(self):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
-        self.assertNotIn('UNITY_LICENSE', text)
-        self.assertNotIn('secrets.UNITY_EMAIL', text)
-        self.assertEqual(text.count('uses: game-ci/unity-builder@v4'), 2)
-        for step in text.split('uses: game-ci/unity-builder@v4')[1:]:
-            builder = step.split('\n      - ', 1)[0]
-            self.assertIn('UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}', builder)
-            self.assertIn('UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}', builder)
-            self.assertIn('unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}', builder)
-        self.assertIn('UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}', text)
+        self.assertNotIn('game-ci/unity-builder', text)
+        self.assertEqual(set(re.findall(r'secrets\.([A-Z_]+)', text)),
+                         {'UNITY_USERNAME', 'UNITY_PASSWORD'})
+        self.assertEqual(text.count('run: bash scripts/build_android.sh'), 2)
+        self.assertEqual(text.count('UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}'), 3)
+        self.assertIn('run: bash scripts/build_android.sh logs/unity-first.log', text)
+        self.assertIn('run: bash scripts/build_android.sh logs/unity-retry.log', text)
         self.assertLess(text.index('bash scripts/check_unity_license.sh'),
                         text.index('- name: Download and validate owned archive'))
 
+    def test_disk_cleanup_is_first_and_keeps_android_and_tools(self):
+        text = (ROOT / '.github/workflows/build-apk.yml').read_text()
+        steps = text.split('    steps:\n', 1)[1]
+        first = steps.split('\n      - ', 1)[0]
+        self.assertIn('uses: jlumbroso/free-disk-space@main', first)
+        for setting in ('android: false', 'tool-cache: false', 'swap-storage: true'):
+            self.assertIn(setting, first)
+
+    def test_setup_and_personal_activation_with_post_return(self):
+        text = (ROOT / '.github/workflows/build-apk.yml').read_text()
+        self.assertIn('uses: buildalon/unity-setup@v3', text)
+        for setting in ("unity-version: '2020.3.49f1'", 'build-targets: Android',
+                        "allow-security-alert: 'true'", 'android-sdk-ndk-tools android-open-jdk'):
+            self.assertIn(setting, text)
+        self.assertIn('uses: buildalon/activate-unity-license@v3', text)
+        for setting in ('license: personal', 'username: ${{ secrets.UNITY_USERNAME }}',
+                        'password: ${{ secrets.UNITY_PASSWORD }}', 'return-license: always'):
+            self.assertIn(setting, text)
+        self.assertLess(text.index('uses: buildalon/unity-setup@v3'),
+                        text.index('uses: buildalon/activate-unity-license@v3'))
+        self.assertLess(text.index('uses: buildalon/activate-unity-license@v3'),
+                        text.index('- name: Export recovered Unity project'))
+        for library in ('libgl1', 'libglu1-mesa', 'libgtk-3-0', 'libasound2', 'libnss3', 'libgbm1'):
+            self.assertIn(library, text)
+
 
 class LicensePreflightTests(unittest.TestCase):
-    def test_configuration_requires_server_and_credentials_without_logging_secrets(self):
-        configured = {'UNITY_EMAIL': 'synthetic-user@example.invalid',
-                      'UNITY_PASSWORD': 'synthetic-password-do-not-log',
-                      'UNITY_LICENSING_SERVER': 'http://synthetic-license.invalid'}
-        cases = [None, 'UNITY_EMAIL', 'UNITY_PASSWORD', 'UNITY_LICENSING_SERVER', 'all']
-        for missing in cases:
+    def test_only_username_and_password_required_without_logging_secrets(self):
+        configured = {'UNITY_USERNAME': 'synthetic-user@example.invalid',
+                      'UNITY_PASSWORD': 'synthetic-password-do-not-log'}
+        for missing in (None, 'UNITY_USERNAME', 'UNITY_PASSWORD', 'all'):
             with self.subTest(missing=missing):
                 env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), **configured}
                 for key in (configured if missing == 'all' else [missing]):
@@ -57,8 +80,43 @@ class LicensePreflightTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 0 if missing is None else 1)
                 for value in configured.values():
                     self.assertNotIn(value, result.stdout + result.stderr)
-                if missing == 'UNITY_LICENSING_SERVER':
-                    self.assertIn('Username/password alone', result.stdout)
+
+
+class HostBuildTests(unittest.TestCase):
+    def test_quoted_cli_arguments_logs_and_exit_status(self):
+        with tempfile.TemporaryDirectory(prefix='unity host test ') as tmp:
+            root = Path(tmp)
+            editor = root / 'Fake Unity'
+            capture = root / 'arguments.json'
+            editor.write_text('#!/usr/bin/env python3\nimport json, os, sys\n'
+                              'from pathlib import Path\n'
+                              'Path(os.environ["CAPTURE_FILE"]).write_text(json.dumps(sys.argv[1:]))\n'
+                              'sys.exit(int(os.environ["MOCK_EXIT"]))\n')
+            editor.chmod(0o755)
+            for status, log in ((0, 'logs/unity-first.log'), (23, 'logs/retry trace.log')):
+                with self.subTest(status=status):
+                    env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+                           'UNITY_EDITOR_PATH': str(editor), 'CAPTURE_FILE': str(capture),
+                           'MOCK_EXIT': str(status)}
+                    result = subprocess.run(['bash', str(ROOT / 'scripts/build_android.sh'), log],
+                                            cwd=root, env=env, text=True, capture_output=True)
+                    self.assertEqual(result.returncode, status, result.stderr)
+                    self.assertEqual(json.loads(capture.read_text()), [
+                        '-batchmode', '-quit', '-nographics',
+                        '-projectPath', str(root / 'unity_project'),
+                        '-buildTarget', 'Android', '-executeMethod',
+                        'RFMobile.Editor.MobileBuild.Build', '-logFile', str(root / log)])
+                    self.assertTrue((root / 'logs').is_dir())
+
+    def test_missing_or_invalid_editor_is_rejected(self):
+        for path in (None, '/not/an/installed/editor'):
+            with self.subTest(path=path):
+                env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin')}
+                if path is not None:
+                    env['UNITY_EDITOR_PATH'] = path
+                result = subprocess.run(['bash', str(ROOT / 'scripts/build_android.sh')],
+                                        env=env, text=True, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
 
 
 class PatcherTests(unittest.TestCase):

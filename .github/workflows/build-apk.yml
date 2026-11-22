@@ -28,13 +28,19 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event.repository.private == true && github.repository == 'Daniel24KF/dummywar-android'
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 350
     defaults:
       run:
         shell: bash
     steps:
+      - name: Free runner disk before installing or downloading anything
+        uses: jlumbroso/free-disk-space@main
+        with:
+          android: false
+          tool-cache: false
+          swap-storage: true
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -42,9 +48,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MINIMUM_RAM_GIB: ${{ inputs.minimum_ram_gib }}
-          UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
+          UNITY_USERNAME: ${{ secrets.UNITY_USERNAME }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-          UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = true
@@ -60,13 +65,50 @@ jobs:
           if ram < minimum:
               raise SystemExit('Insufficient RAM: select a larger runner_label. Private ubuntu-latest is not guaranteed 16 GB.')
           if disk < 45:
-              raise SystemExit('Need at least 45 GiB free disk for archive, export, Unity image and APK.')
+              raise SystemExit('Need at least 45 GiB free disk for archive, export, host Unity installation and APK.')
           PY
-      - name: Install extraction tools
+      - name: Install extraction tools and Ubuntu Unity runtime libraries
         run: |
+          set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends p7zip-full unzip
+          # Ubuntu 24.04 uses t64 names; older supported Ubuntu runners do not.
+          runtime_package() {
+            if apt-cache show "${1}t64" >/dev/null 2>&1; then
+              printf '%s\n' "${1}t64"
+            else
+              printf '%s\n' "$1"
+            fi
+          }
+          sudo apt-get install -y --no-install-recommends \
+            p7zip-full unzip libgl1 libglu1-mesa "$(runtime_package libgtk-3-0)" \
+            "$(runtime_package libasound2)" libnss3 libgbm1 libx11-6 libxcursor1 \
+            libxrandr2 libxinerama1 libxi6 libxcomposite1 libxrender1 libxss1 \
+            libxtst6 libpulse0 libunwind8 zlib1g libstdc++6
           mkdir -p work/game work/assetripper logs
+      - name: Install host Unity 2020.3.49f1 and Android toolchain
+        id: unity_setup
+        uses: buildalon/unity-setup@v3
+        with:
+          version-file: None
+          unity-version: '2020.3.49f1'
+          build-targets: Android
+          modules: android-sdk-ndk-tools android-open-jdk
+          allow-security-alert: 'true'
+      - name: Validate installed host Editor
+        env:
+          UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
+        run: |
+          set -euo pipefail
+          test -x "$UNITY_EDITOR_PATH" || { echo '::error::Unity Editor executable not found'; exit 1; }
+      - name: Activate Unity Personal (returned by the action post step)
+        id: unity_license
+        uses: buildalon/activate-unity-license@v3
+        with:
+          license: personal
+          username: ${{ secrets.UNITY_USERNAME }}
+          password: ${{ secrets.UNITY_PASSWORD }}
+          # The action has a post hook (default always()); force return even for Personal.
+          return-license: always
       - name: Download and validate owned archive (runner only)
         env:
           ARCHIVE_URL: ${{ inputs.archive_url }}
@@ -120,50 +162,22 @@ jobs:
           rm -rf work/game work/export work/assetripper
       - name: Apply original mobile interoperability patches
         run: python3 scripts/patch_project.py
-      - name: Compile ARM64 IL2CPP APK
+      - name: Compile ARM64 IL2CPP APK on the host
         id: unity
         continue-on-error: true
-        uses: game-ci/unity-builder@v4
         env:
-          UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}
-          projectPath: unity_project
-          unityVersion: 2020.3.49f1
-          targetPlatform: Android
-          androidExportType: androidPackage
-          buildName: Ravenfield_Mobile
-          buildsPath: build
-          buildMethod: RFMobile.Editor.MobileBuild.Build
-          versioning: None
-          allowDirtyBuild: true
-          customParameters: -logFile /github/workspace/logs/unity-first.log
+          UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
+        run: bash scripts/build_android.sh logs/unity-first.log
       - name: Apply bounded compiler fixes
         id: autofix
         if: steps.unity.outcome == 'failure'
-        run: |
-          sudo chown -R "$(id -u):$(id -g)" unity_project logs
-          python3 scripts/fix_compiler_errors.py
+        run: python3 scripts/fix_compiler_errors.py
       - name: Retry once only after a recognized fix
         id: retry
         if: steps.unity.outcome == 'failure' && steps.autofix.outputs.changed == 'true'
-        uses: game-ci/unity-builder@v4
         env:
-          UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
-        with:
-          unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}
-          projectPath: unity_project
-          unityVersion: 2020.3.49f1
-          targetPlatform: Android
-          androidExportType: androidPackage
-          buildName: Ravenfield_Mobile
-          buildsPath: build
-          buildMethod: RFMobile.Editor.MobileBuild.Build
-          versioning: None
-          allowDirtyBuild: true
-          customParameters: -logFile /github/workspace/logs/unity-retry.log
+          UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
+        run: bash scripts/build_android.sh logs/unity-retry.log
       - name: Verify build outcome and APK exists
         if: always() && !cancelled()
         env:
