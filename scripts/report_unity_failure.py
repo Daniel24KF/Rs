@@ -32,7 +32,7 @@ def source_context(log, project=Path('unity_project')):
     """Bounded private context for real CS errors; never follow paths outside Assets."""
     project = Path(project).resolve()
     assets = (project / 'Assets').resolve()
-    contexts, seen = [], set()
+    contexts, seen, per_file = [], set(), {}
     if not Path(log).is_file():
         return contexts
     with Path(log).open(errors='replace') as stream:
@@ -45,8 +45,9 @@ def source_context(log, project=Path('unity_project')):
             if not file.is_relative_to(assets) or not file.is_file() or (relative, number) in seen:
                 continue
             seen.add((relative, number))
-            if len(seen) > 12 or file.stat().st_size > 4 * 1024 * 1024:
+            if len(contexts) >= 15 or per_file.get(relative, 0) >= 4 or file.stat().st_size > 4 * 1024 * 1024:
                 continue
+            per_file[relative] = per_file.get(relative, 0) + 1
             lines = file.read_text(errors='replace').splitlines()
             selected = set(range(max(0, number - 10), min(len(lines), number + 9)))
             # CS0079 often needs the explicit event accessor and its backing field.

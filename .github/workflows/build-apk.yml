@@ -142,6 +142,8 @@ jobs:
           df -h .
       - name: Apply original mobile interoperability patches
         run: python3 scripts/patch_project.py
+      - name: Repair inspected decompiler event and accessor syntax
+        run: python3 scripts/repair_decompiled_sources.py
       - name: Restore pinned official Unsafe runtime dependency
         run: python3 scripts/restore_dependencies.py
       - name: Reclaim export swap storage before installing Unity
