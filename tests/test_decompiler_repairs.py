@@ -4,7 +4,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from repair_decompiled_sources import repair_tmp, repair_unsafe, repair_zip
+from repair_decompiled_sources import repair_tile, repair_tmp, repair_unsafe, repair_zip
 
 
 class DecompiledRepairTests(unittest.TestCase):
@@ -70,6 +70,17 @@ public static ref T Unbox<T>(object box) where T : struct { return ref (T)box; }
         self.assertIn('return ref System.Runtime.CompilerServices.Unsafe.Unbox<T>(box);', updated)
         self.assertEqual(repair_unsafe(updated), (updated, 0))
         self.assertEqual(repair_unsafe('// ' + text.splitlines()[0]), ('// ' + text.splitlines()[0], 0))
+
+    def test_tile_conversion_uses_existing_fixed_point_operator(self):
+        text = 'size = new Int2(((Int3)vector).x, ((Int3)vector).y);'
+        operator = 'public static explicit operator Int3(Vector3 value) { return new Int3(value); }'
+        updated, count = repair_tile(text, operator)
+        self.assertEqual(count, 1)
+        self.assertEqual(updated, 'size = new Int2(((Int3)(Vector3)vector).x, ((Int3)(Vector3)vector).y);')
+        self.assertEqual(repair_tile(updated, operator), (updated, 0))
+        self.assertEqual(repair_tile(text, '// ' + operator), (text, 0))
+        self.assertEqual(repair_tile(text, ''), (text, 0))
+        self.assertEqual(repair_tile('// ' + text, operator), ('// ' + text, 0))
 
     def test_unknown_accessor_body_or_commented_shape_is_untouched(self):
         for text in ('[SpecialName] Transform ICanvasElement.get_transform() { return other.transform; }', '// [SpecialName] Transform ICanvasElement.get_transform() { return base.transform; }'):

@@ -12,6 +12,7 @@ from patch_project import code_mask
 ZIP = 'Assets/Scripts/Pathfinding.Ionic.Zip.Reduced/Pathfinding/Ionic/Zip/ZipFile.cs'
 TMP = 'Assets/Scripts/Unity.TextMeshPro/TMPro/TMP_InputField.cs'
 UNSAFE = 'Assets/Scripts/Unity.Burst.Unsafe/Unity/Burst/Unsafe.cs'
+TILE = 'Assets/Scripts/AstarPathfindingProject/Pathfinding/Util/TileHandler.cs'
 EVENTS = ('ZipError', 'SaveProgress', 'ReadProgress', 'ExtractProgress', 'AddProgress')
 
 
@@ -69,6 +70,20 @@ def repair_unsafe(text):
     return text, count
 
 
+def repair_tile(text, int3_source):
+    # CS0030 in run #19: C# will not chain Vector2 -> Vector3 -> Int3 user
+    # conversions in a single cast. Keep the recovered fixed-point operator.
+    if not re.search(r'operator\s+Int3\s*\(\s*(?:UnityEngine\.)?Vector3\s+\w+\s*\)', code_mask(int3_source)):
+        return text, 0
+    pattern = r'new Int2\(\(\(Int3\)vector\)\.x,\s*\(\(Int3\)vector\)\.y\)'
+    matches = list(re.finditer(pattern, code_mask(text)))
+    if len(matches) != 1:
+        return text, 0
+    match = matches[0]
+    replacement = 'new Int2(((Int3)(Vector3)vector).x, ((Int3)(Vector3)vector).y)'
+    return text[:match.start()] + replacement + text[match.end():], 1
+
+
 def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.json')):
     project = Path(project).resolve()
     changes = {}
@@ -81,6 +96,16 @@ def repair(project=Path('unity_project'), report=Path('logs/decompiler-repairs.j
         if count:
             file.write_text(updated)
             changes[relative] = count
+    tile = (project / TILE).resolve()
+    astar = project / 'Assets/Scripts/AstarPathfindingProject'
+    if tile.is_relative_to(astar) and tile.is_file():
+        int3_files = [file for file in astar.rglob('Int3.cs') if file.resolve().is_relative_to(astar)]
+        if len(int3_files) == 1:
+            text = tile.read_text(encoding='utf-8-sig')
+            updated, count = repair_tile(text, int3_files[0].read_text(encoding='utf-8-sig'))
+            if count:
+                tile.write_text(updated)
+                changes[TILE] = count
     report = Path(report)
     report.parent.mkdir(parents=True, exist_ok=True)
     report.write_text(json.dumps({'repairs': changes, 'note': 'Only inspected explicit event, ICanvasElement accessor, and Unsafe forwarding shapes are repaired.'}, indent=2) + '\n')
