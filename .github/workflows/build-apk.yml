@@ -8,8 +8,8 @@ on:
         required: true
         type: string
       minimum_ram_gib:
-        description: 'Fail BEFORE download below this RAM (14 recommended; lowering risks OOM)'
-        default: '14'
+        description: 'Minimum physical RAM in GiB before setup (7 minimum; swap is not a RAM guarantee)'
+        default: '7'
         required: true
         type: string
       archive_url:
@@ -64,6 +64,9 @@ jobs:
           bash scripts/check_unity_license.sh
           echo '::notice::Unity credential configuration is present (values not displayed).'
           python3 scripts/check_runner_resources.py --minimum-ram-gib "$MINIMUM_RAM_GIB"
+      - name: Provision and verify 16 GiB swap on the runner
+        id: swap
+        run: bash scripts/setup_swap.sh
       - name: Install extraction tools and Ubuntu Unity runtime libraries
         run: |
           set -euo pipefail
@@ -149,14 +152,20 @@ jobs:
           unzip -q work/assetripper.zip -d work/assetripper
           rm work/assetripper.zip
       - name: Export recovered Unity project
+        env:
+          # Hex bytes: 6 GiB managed heap, scoped ONLY to AssetRipper's step/child.
+          DOTNET_GCHeapHardLimit: '0x180000000'
+          DOTNET_GCConserveMemory: '9'
         run: |
           set -euo pipefail
           binary="$(find work/assetripper -type f -name AssetRipper.GUI.Free -print -quit)"
           test -n "$binary" || { echo 'AssetRipper executable not found'; exit 1; }
           chmod +x "$binary"
           python3 scripts/export_project.py --binary "$binary" --input work/game --output unity_project
-          # Extraction is finished before Unity starts: do not keep two heavy processes alive.
-          rm -rf work/game work/export work/assetripper
+          # export_project.py terminates/waits for AssetRipper before returning.
+          # Delete archives, extracted raw inputs and tool files before patch/import.
+          python3 scripts/cleanup_export_inputs.py
+          df -h .
       - name: Apply original mobile interoperability patches
         run: python3 scripts/patch_project.py
       - name: Compile ARM64 IL2CPP APK on the host
@@ -213,3 +222,15 @@ jobs:
             logs/*.txt
           if-no-files-found: ignore
           retention-days: 3
+      - name: Release workflow-owned swap file
+        if: always() && steps.swap.outcome == 'success'
+        env:
+          RF_SWAP_FILE: ${{ steps.swap.outputs.swap_file }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$RF_SWAP_FILE" ]]; then exit 0; fi
+          if sudo swapoff "$RF_SWAP_FILE"; then
+            sudo rm -f -- "$RF_SWAP_FILE"
+          else
+            echo '::warning::Could not release workflow swap. Ephemeral runner disposal will clean it up; self-hosted runners need operator cleanup.'
+          fi
