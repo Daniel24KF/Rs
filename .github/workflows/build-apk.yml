@@ -145,6 +145,8 @@ jobs:
         run: python3 scripts/patch_project.py
       - name: Repair inspected decompiler event and accessor syntax
         run: python3 scripts/repair_decompiled_sources.py
+      - name: Preserve recovered Steam data types without native APIs
+        run: python3 scripts/preserve_steam_data.py
       - name: Restore pinned official Unsafe runtime dependency
         run: python3 scripts/restore_dependencies.py
       - name: Measure post-export disk while retaining required 16 GiB swap
