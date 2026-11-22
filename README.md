@@ -6,7 +6,7 @@
 
 The workflows are configured for the existing **private `Daniel24KF/Rs` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/Rs'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
 
-The constrained-runner update is based on `Rs` main at `b4aa1e6` and developed on `arena/b3807770-rs`. The build runs directly on the Ubuntu host using Buildalon to install and activate Unity Personal. Configure the two account secrets and runner prerequisites below. Pushing or merging these files does not automatically trigger a build; both workflows are manual-only.
+The archive-retrieval update is based on `Rs` main at `9fba644` and developed on `arena/b369e363-rs`. The build runs directly on the Ubuntu host using Buildalon to install and activate Unity Personal. Configure the two account secrets and runner prerequisites below. Pushing or merging these files does not automatically trigger a build; both workflows are manual-only.
 
 ## What is included
 
@@ -22,15 +22,17 @@ scripts/export_project.py
 scripts/patch_project.py
 scripts/fix_compiler_errors.py
 scripts/validate_archive.py
+scripts/download_archive.py
 templates/Mobile/*.cs
 templates/Editor/MobileBuild.cs
 tests/test_pipeline.py
 tests/test_resources.py
 tests/test_constrained_runner.py
+tests/test_download_archive.py
 ```
 
 - A manual, private-repository-only build workflow; **no push or pull-request triggers**.
-- Runner-only `curl -L` download of the supplied Ravenfield ZIP, optional known SHA-256 verification, archive safety validation and `7z` extraction. Expired Filebin HTML is rejected as an invalid ZIP.
+- Runner-only HTTPS `curl -L` retrieval with a temporary cookie jar, optional known SHA-256 verification, ZIP/path-safety validation and `7z` extraction. Archive validation/extraction now precedes Unity installation and Personal activation; invalid inputs fail without acquiring a license seat.
 - AssetRipper **1.1.7**, using its actual `AssetRipper_linux_x64.zip` release and verified localhost form endpoints. There is no invented `-i`/`-o` CLI, `.tar.xz` filename, or unverified animation-skip flag. Original animation clips are retained; export/animation failures stop the build with diagnostics rather than deleting animation data. The release digest is checked when GitHub supplies one.
 - A conservative patcher preserving recovered `.meta` GUIDs. Steamworks source and SteamManager are excluded on Android, common Steam desktop APIs get a bounded no-op shim, and Steam plugin import metadata is disabled. It reports Steam as unavailable, never as authenticated or entitled. Unknown signatures remain compiler errors. It does **not** modify ownership checks to claim success.
 - Local mod discovery adapters for literal RFC/RFL filesystem scans in `ModManager`. Unrecognized discovery implementations are reported for manual integration. Existing deserialization remains the game's responsibility.
@@ -76,6 +78,14 @@ AssetRipper's export step alone receives `DOTNET_GCHeapHardLimit=0x180000000` (*
 Downloaded game/tool ZIPs are already removed immediately after their respective extractions. Immediately after a successful export returns (including terminating/waiting for AssetRipper), `scripts/cleanup_export_inputs.py` also removes any leftover ZIPs, `work/game` (including nested raw inputs), `work/raw_build`, top-level `raw_build`, export staging and extracted AssetRipper tool files. It preserves `unity_project` and `logs`, refuses cleanup without an exported project, and guards against deleting the project through scratch/symlink paths. Cleanup occurs **before** mobile patching and Unity import. Inputs are not destructively cleaned after a failed export; private diagnostics remain available until runner disposal.
 
 `scripts/check_runner_resources.py` publishes measured resources and failures as GitHub annotations plus `logs/runner-resources.json`. Privacy API failures are annotated explicitly. These annotations remain readable through the Checks API if full Actions log storage is inaccessible from Arena. APK verification is skipped when compilation was never attempted. These controls enable an attempt, not a guarantee of a working APK; disk exhaustion, OOM, licensing, recovered-source and runtime compatibility failures can still occur. If needed, choose a larger Linux x64 `runner_label` rather than assuming swap solves all resource constraints.
+
+## Run #4 outcome and archive retrieval changes
+
+[Run #4](https://github.com/Daniel24KF/Rs/actions/runs/44981513487) was watched through completion. It passed preflight, 16 GiB swap provisioning, Ubuntu dependencies, host Unity installation, Editor validation and Personal activation, then failed in **Download and validate owned archive**. License-return and swap-release steps completed. No AssetRipper export or APK compilation was reached. Full failed-log retrieval was blocked by this container's network access to GitHub's separate log-storage domain, and the Checks API exposed only a generic exit code; the exact low-level validation error could not be confirmed.
+
+The follow-up uses `scripts/download_archive.py` and moves archive validation **before** Unity installation/activation. It preserves a cookie session and supports one retry only when Filebin returns its recognized **Heads up! / Proceed to download** page with a `verified` cookie supplied by Filebin. This is a supported session flow from Filebin's public source, **not a confirmed diagnosis of Run #4**. It does not scrape alternative download URLs, invent cookie values, solve CAPTCHAs, or retry arbitrary HTML indefinitely.
+
+Each attempt records only safe metadata (HTTP status, content type, byte count and ZIP/HTML/non-ZIP classification) in private `logs/archive-download.json`. Response bodies, cookie values and signed redirect URLs are not stored in that report; the temporary cookie jar is deleted. Transfer failures, invalid ZIPs, checksum/path violations, and `7z` extraction failures now receive explicit GitHub error annotations, so the next run can identify the real input problem even if full log downloads remain unavailable. A valid ZIP must still be supplied: expired/removed files, truncated downloads or other archive formats cannot be transformed into the missing game by this workflow. ZIP/path and optional SHA-256 checks are not weakened.
 
 ## Unity Personal activation on the host
 
@@ -135,6 +145,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **38 passing tests** covering the 7/28 GiB resource thresholds, mocked swap allocation/fallback/failure cleanup, safe scratch cleanup, AssetRipper-only GC scope, resource annotations/reporting, skipped-build verification guards, exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **49 passing tests** covering bounded cookie-session retry, ZIP/HTML/error classification, safe download metadata and early archive validation, the 7/28 GiB resource thresholds, mocked swap allocation/fallback/failure cleanup, safe scratch cleanup, AssetRipper-only GC scope, resource annotations/reporting, skipped-build verification guards, exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
 Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.
