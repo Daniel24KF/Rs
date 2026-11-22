@@ -74,7 +74,7 @@ class ArchiveDownloadTests(unittest.TestCase):
             with self.subTest(url=url), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 with patch('download_archive.curl_fetch', side_effect=responses((WARNING, 200, cookie))) as fetch:
-                    with self.assertRaisesRegex(ArchiveDownloadError, 'not a readable ZIP'):
+                    with self.assertRaisesRegex(ArchiveDownloadError, 'not a readable ZIP/RAR/7z'):
                         download(url, output=root / 'archive.zip', report_path=root / 'report.json')
                 self.assertEqual(fetch.call_count, 1)
                 self.assertFalse(json.loads((root / 'report.json').read_text())['validated'])
@@ -97,7 +97,7 @@ class ArchiveDownloadTests(unittest.TestCase):
                 validate.assert_not_called()
 
     def test_non_zip_and_truncated_zip_are_rejected(self):
-        for body in (b'7z\xbc\xaf\x27\x1cnot a ZIP', b'PK\x03\x04truncated'):
+        for body in (b'unknown binary format', b'PK\x03\x04truncated'):
             with self.subTest(body=body), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 with self.assertRaisesRegex(ArchiveDownloadError, 'non-zip'):
@@ -148,7 +148,7 @@ class ArchiveDownloadTests(unittest.TestCase):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertLess(text.index('python3 scripts/download_archive.py'), text.index('uses: buildalon/unity-setup@v3'))
         self.assertLess(text.index('python3 scripts/download_archive.py'), text.index('uses: buildalon/activate-unity-license@v3'))
-        self.assertIn('::error::7z could not extract the validated ZIP', text)
+        self.assertIn('::error::7z could not extract the validated archive', text)
 
 
 if __name__ == '__main__':

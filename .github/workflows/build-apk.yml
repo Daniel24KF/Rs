@@ -13,7 +13,7 @@ on:
         required: true
         type: string
       archive_url:
-        description: 'HTTPS ZIP URL containing your personally owned game (downloaded only on runner)'
+        description: 'HTTPS archive URL containing your personally owned game (ZIP/RAR/7z accepted) (downloaded only on runner)'
         default: https://filebin.net/vr98ypb066fj1sh4/Ravenfield.zip
         required: true
         type: string
@@ -94,7 +94,7 @@ jobs:
           # Validate input before installing Unity or acquiring a Personal seat.
           python3 scripts/download_archive.py
           if ! 7z x -y -owork/game work/Ravenfield.zip > logs/archive-extract.log 2>&1; then
-            echo '::error::7z could not extract the validated ZIP. See the private archive-extract.log artifact for details.'
+            echo '::error::7z could not extract the validated archive. See the private archive-extract.log artifact for details.'
             exit 1
           fi
           rm work/Ravenfield.zip
