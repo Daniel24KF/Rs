@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event.repository.private == true && github.event.repository.name == 'rf-mobile-private'
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 350
     defaults:

@@ -13,6 +13,18 @@ from fix_compiler_errors import fix
 from validate_archive import validate
 
 
+class WorkflowGuardTests(unittest.TestCase):
+    def test_workflows_require_exact_private_repository(self):
+        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'"
+        for name in ('build-apk.yml', 'request-activation.yml'):
+            with self.subTest(workflow=name):
+                text = (ROOT / '.github/workflows' / name).read_text()
+                job_guards = [line.strip() for line in text.splitlines()
+                              if line.startswith('    if:')]
+                self.assertEqual(job_guards, [expected])
+                self.assertNotIn('rf-mobile-private', text)
+
+
 class PatcherTests(unittest.TestCase):
     def test_masks_strings_comments_and_chars(self):
         source = '// SteelInput.GetAxis(x)\n"AssetBundle.LoadFromFile(x)"; @"SteelInput.GetButton(x)";\nSteelInput.GetAxis(x);'

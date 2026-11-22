@@ -2,11 +2,11 @@
 
 **Status:** scripts and workflow definitions prepared and locally tested. No game archive was downloaded to Arena, no Unity build has run, and no APK has been produced. This is an experimental porting scaffold, not a verified automatic Ravenfield-to-Android converter.
 
-## Deployment is currently blocked
+## Repository and deployment
 
-GitHub authentication is available as `Daniel24KF`, but creating `Daniel24KF/rf-mobile-private` returned **`Resource not accessible by integration (createRepository)`**. Reconnect GitHub in Arena with permission to create repositories, or create an **empty private** repository named `rf-mobile-private` yourself. Nothing has been pushed to `Rs` as a substitute.
+The workflows are configured for the existing **private `Daniel24KF/Rs` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/Rs'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
 
-All session work remains on `arena/401245c5-rs`. Do not change branches to deploy these files. Once GitHub access is repaired, the pipeline can be published from this branch to the requested private repository after its privacy is checked. If uploading the provided clean source ZIP through GitHub's web UI, include the hidden `.github` directory; source archives contain no game data or credentials.
+All session work remains on `arena/401245c5-rs`. Merge the pull request to make the manual workflows available on the default branch, then configure the licensing and runner prerequisites below. Pushing or merging these files does not automatically trigger a build.
 
 ## What is included
 
@@ -50,7 +50,7 @@ GPU detection accepts Adreno strings containing `750` (including `Adreno (TM) 75
 
 ## Before running
 
-1. **Keep the repository private.** Workflows refuse repositories that are public or not named `rf-mobile-private`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
+1. **Keep the repository private.** Workflows refuse public repositories and any repository other than `Daniel24KF/Rs`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
 2. **Provision an adequate runner.** `ubuntu-latest` is a label, not a 16 GB guarantee, especially for private repositories. The build checks actual RAM and at least 45 GiB free disk before downloading. Default minimum RAM is 14 GiB. Configure an eligible GitHub larger runner and enter its label if needed. Lowering the threshold can OOM; even 16 GB cannot guarantee AssetRipper will fit. Private Actions minutes, storage and larger runners may be billed. No automatic purchases are made.
 3. **Use a trusted archive.** Optionally enter its known SHA-256 (strongly recommended). Never build unknown/untrusted recovered code while supplying Unity licensing credentials: Unity can execute Editor scripts during import. The download URL is visible to people who can see this private workflow/run; do not put bearer tokens in it.
 4. **Check the original engine version.** The workflow records it in `source-version.txt`. Unity 2020.3.49f1 is requested explicitly, but downgrading a newer game export can be unsupported. The patcher warns; changing a version file does not convert serialized formats.
@@ -76,8 +76,8 @@ The build workflow currently requires `UNITY_LICENSE`. A supported serial/licens
 
 After deployment and licensing setup:
 
-1. Open the **private `rf-mobile-private` repository** → Actions → **Build private Android APK** → Run workflow.
-2. Select the branch containing these files. GitHub normally exposes manual workflows after the workflow exists on the default branch; for an empty new repository, the first pushed branch can be its default. No alternate branch is created by this scaffold.
+1. Open the **private `Daniel24KF/Rs` repository** → Actions → **Build private Android APK** → Run workflow.
+2. Select the branch containing these files. GitHub normally exposes manual workflows after the workflow exists on the default branch, so merge the pull request first if the workflow is not listed. No alternate branch is created by this scaffold.
 3. Supply an adequately sized runner label, the archive URL (refresh if expired), and preferably the archive's SHA-256.
 4. Wait for the run. If it fails, download `private-port-diagnostics-*`; inspect the patch warnings, compiler report, source version and Unity/AssetRipper logs. A successful patcher run is not proof of a successful game port.
 5. Only after a successful Unity build and APK verification, download the private `Ravenfield_Mobile` artifact, extract `Ravenfield_Mobile.apk`, and install it on your own device. It is a personal debug-signed APK. A fresh runner may use a different debug key: uninstalling an old APK may be required and can delete app data. Back up mods/saves first. Stable private signing can be added later with a user-owned keystore in Secrets.
@@ -100,6 +100,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **15 passing tests** covering archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **16 passing tests** covering exact private-repository workflow guards, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
 Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.
