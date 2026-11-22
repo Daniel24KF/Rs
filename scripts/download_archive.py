@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""Runner-only HTTPS ZIP retrieval with bounded Filebin cookie-session support.
+
+Never log cookie values, signed redirect URLs, response bodies, or proprietary data.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+from urllib.parse import urlsplit
+import zipfile
+
+from validate_archive import validate
+
+
+class ArchiveDownloadError(RuntimeError):
+    pass
+
+
+def curl_fetch(url, output, cookies):
+    result = subprocess.run([
+        'curl', '--fail', '--location', '--retry', '3', '--connect-timeout', '30',
+        '--max-time', '1800', '--proto', '=https', '--proto-redir', '=https',
+        '--silent', '--show-error', '--cookie', str(cookies), '--cookie-jar', str(cookies),
+        '--output', str(output), '--write-out', '%{http_code}\n%{content_type}\n%{size_download}\n',
+        '--url', url,
+    ], capture_output=True, text=True)
+    fields = result.stdout.splitlines()
+    # Only safe metadata is retained: do not store response headers or curl stderr,
+    # which can contain cookies, request credentials or signed redirect URLs.
+    return {'curl_exit': result.returncode,
+            'http_status': int(fields[0]) if fields and fields[0].isdigit() else None,
+            'content_type': fields[1][:120] if len(fields) > 1 else '',
+            'bytes_received': output.stat().st_size if output.is_file() else 0}
+
+
+def kind(path):
+    if zipfile.is_zipfile(path):
+        return 'zip'
+    with path.open('rb') as stream:
+        sample = stream.read(65536).lower().lstrip()
+    if sample.startswith(b'<!doctype html') or sample.startswith(b'<html'):
+        return 'html'
+    return 'non-zip'
+
+
+def filebin_confirmation(path, cookies):
+    with path.open('rb') as stream:
+        sample = stream.read(65536).lower()
+    # Only retry Filebin's own documented warning page with a cookie received
+    # from the service, not arbitrary HTML, login pages, CAPTCHAs or error pages.
+    if b'proceed to download' not in sample or b'heads up!' not in sample:
+        return False
+    for line in cookies.read_text(errors='replace').splitlines():
+        if line.startswith('#HttpOnly_'):
+            line = line[len('#HttpOnly_'):]
+        elif line.startswith('#'):
+            continue
+        fields = line.split('\t')
+        if len(fields) >= 7 and fields[0].lstrip('.') == 'filebin.net' and fields[5] == 'verified' and fields[6]:
+            return True
+    return False
+
+
+def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report_path=Path('logs/archive-download.json')):
+    parsed = urlsplit(url)
+    if parsed.scheme != 'https' or not parsed.hostname:
+        raise ArchiveDownloadError('Archive URL must be an absolute HTTPS URL.')
+    if expected_sha256 and not re.fullmatch(r'[a-fA-F0-9]{64}', expected_sha256):
+        raise ArchiveDownloadError('Expected archive SHA-256 must contain exactly 64 hexadecimal characters.')
+    output, report_path = Path(output), Path(report_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    report_path.parent.mkdir(parents=True, exist_ok=True)
+    report = {'attempts': [], 'validated': False}
+    try:
+        with tempfile.TemporaryDirectory(prefix='rf-archive-cookies-') as directory:
+            cookies = Path(directory) / 'cookies.txt'
+            cookies.touch(mode=0o600)
+            for attempt in range(2):
+                metadata = curl_fetch(url, output, cookies)
+                report['attempts'].append(metadata)
+                if metadata['curl_exit'] != 0:
+                    status = metadata['http_status']
+                    hint = ' The URL may be expired or the file removed.' if status in (404, 410) else ''
+                    raise ArchiveDownloadError(f"Archive transfer failed: curl exit {metadata['curl_exit']}, HTTP {status}.{hint}")
+                if not output.is_file():
+                    raise ArchiveDownloadError('Archive transfer produced no file.')
+                metadata['kind'] = kind(output)
+                if metadata['kind'] == 'zip':
+                    break
+                if attempt == 0 and parsed.hostname.lower() == 'filebin.net' and metadata['kind'] == 'html' and filebin_confirmation(output, cookies):
+                    print('::notice::Filebin returned its download-confirmation page; retrying once with the cookie supplied by Filebin.')
+                    continue
+                raise ArchiveDownloadError(
+                    f"Archive endpoint returned {metadata['kind']} data ({metadata['bytes_received']} bytes), not a readable ZIP. "
+                    'No extraction was attempted. Supply a valid direct HTTPS ZIP URL; removed, expired, truncated, or differently formatted inputs cannot be repaired by the build.')
+        if expected_sha256:
+            with output.open('rb') as stream:
+                actual = hashlib.file_digest(stream, 'sha256').hexdigest()
+            if actual.lower() != expected_sha256.lower():
+                raise ArchiveDownloadError('Archive SHA-256 mismatch; refusing extraction.')
+        else:
+            print('::warning::Archive has no expected SHA-256; only format and path-safety checks can be performed.')
+        try:
+            validate(output)
+        except (ValueError, OSError, zipfile.BadZipFile) as error:
+            raise ArchiveDownloadError('Archive rejected before extraction: ' + str(error)) from error
+        report['validated'] = True
+        print(f'::notice::Archive ZIP validation passed ({output.stat().st_size} bytes); safe to proceed to 7z extraction.')
+        return report
+    except (ArchiveDownloadError, OSError) as error:
+        report['error'] = str(error)
+        raise
+    finally:
+        report_path.write_text(json.dumps(report, indent=2) + '\n')
+
+
+def main():
+    try:
+        download(os.environ.get('ARCHIVE_URL', ''), os.environ.get('ARCHIVE_SHA256', ''))
+    except (ArchiveDownloadError, OSError) as error:
+        message = str(error).replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print('::error::' + message)
+        return 1
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

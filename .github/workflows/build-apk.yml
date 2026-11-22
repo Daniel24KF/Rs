@@ -85,6 +85,19 @@ jobs:
             libxrandr2 libxinerama1 libxi6 libxcomposite1 libxrender1 libxss1 \
             libxtst6 libpulse0 libunwind8 zlib1g libstdc++6
           mkdir -p work/game work/assetripper logs
+      - name: Download and validate owned archive (runner only)
+        env:
+          ARCHIVE_URL: ${{ inputs.archive_url }}
+          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
+        run: |
+          set -euo pipefail
+          # Validate input before installing Unity or acquiring a Personal seat.
+          python3 scripts/download_archive.py
+          if ! 7z x -y -owork/game work/Ravenfield.zip > logs/archive-extract.log 2>&1; then
+            echo '::error::7z could not extract the validated ZIP. See the private archive-extract.log artifact for details.'
+            exit 1
+          fi
+          rm work/Ravenfield.zip
       - name: Install host Unity 2020.3.49f1 and Android toolchain
         id: unity_setup
         uses: buildalon/unity-setup@v3
@@ -109,23 +122,6 @@ jobs:
           password: ${{ secrets.UNITY_PASSWORD }}
           # The action has a post hook (default always()); force return even for Personal.
           return-license: always
-      - name: Download and validate owned archive (runner only)
-        env:
-          ARCHIVE_URL: ${{ inputs.archive_url }}
-          ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 --connect-timeout 30 --max-time 1800 \
-            --proto '=https' --proto-redir '=https' --output work/Ravenfield.zip --url "$ARCHIVE_URL"
-          if [[ -n "$ARCHIVE_SHA256" ]]; then
-            [[ "$ARCHIVE_SHA256" =~ ^[a-fA-F0-9]{64}$ ]] || { echo 'Invalid SHA-256'; exit 1; }
-            printf '%s  work/Ravenfield.zip\n' "$ARCHIVE_SHA256" | sha256sum --check --status
-          else
-            echo '::warning::Archive has no expected SHA-256; expired Filebin pages fail ZIP validation.'
-          fi
-          python3 scripts/validate_archive.py work/Ravenfield.zip
-          7z x -y -owork/game work/Ravenfield.zip > logs/archive-extract.log
-          rm work/Ravenfield.zip
       - name: Download verified AssetRipper release asset
         env:
           GH_TOKEN: ${{ github.token }}
