@@ -40,12 +40,12 @@ class WorkflowGuardTests(unittest.TestCase):
         self.assertLess(text.index('bash scripts/check_unity_license.sh'),
                         text.index('- name: Download and validate owned archive'))
 
-    def test_disk_cleanup_is_first_and_keeps_android_and_tools(self):
+    def test_disk_cleanup_is_first_and_reclaims_stock_android_but_keeps_tools(self):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
         steps = text.split('    steps:\n', 1)[1]
         first = steps.split('\n      - ', 1)[0]
         self.assertIn('uses: jlumbroso/free-disk-space@main', first)
-        for setting in ('android: false', 'tool-cache: false', 'swap-storage: true'):
+        for setting in ('android: true', 'tool-cache: false', 'swap-storage: true'):
             self.assertIn(setting, first)
 
     def test_setup_and_personal_activation_with_post_return(self):

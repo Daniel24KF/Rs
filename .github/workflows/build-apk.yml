@@ -38,7 +38,8 @@ jobs:
       - name: Free runner disk before installing or downloading anything
         uses: jlumbroso/free-disk-space@main
         with:
-          android: false
+          # Unity installs/caches its own SDK/NDK/JDK; the stock SDK only wastes disk.
+          android: true
           tool-cache: false
           swap-storage: true
       - uses: actions/checkout@v4
