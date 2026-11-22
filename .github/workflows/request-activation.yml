@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   activation:
-    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/dummywar-android'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:

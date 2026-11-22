@@ -4,15 +4,18 @@
 
 ## Repository and deployment
 
-The workflows are configured for the existing **private `Daniel24KF/Rs` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/Rs'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
+The workflows are configured for the existing **private `Daniel24KF/dummywar-android` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/dummywar-android'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
 
-All session work remains on `arena/401245c5-rs`. Merge the pull request to make the manual workflows available on the default branch, then configure the licensing and runner prerequisites below. Pushing or merging these files does not automatically trigger a build.
+This scaffold is based on `Rs` main at `da0ed97` and updated on `arena/770f9938-rs`. Publishing to `Daniel24KF/dummywar-android` is currently blocked: GitHub returned `Resource not accessible by integration (repository)`. Reconnect GitHub in Arena with access to that existing repository before deployment. No changes have been pushed to the destination and its settings/secrets have not been independently verified.
+
+Once repository access is available, publish this scaffold on the current branch and merge it into the destination's default branch to expose the manual workflows. Pushing or merging these files does not automatically trigger a build. Valid Unity licensing and an adequately sized runner are still required; existing username/password secrets alone do not satisfy server licensing.
 
 ## What is included
 
 ```
 .github/workflows/build-apk.yml
 .github/workflows/request-activation.yml
+scripts/check_unity_license.sh
 scripts/export_project.py
 scripts/patch_project.py
 scripts/fix_compiler_errors.py
@@ -50,33 +53,46 @@ GPU detection accepts Adreno strings containing `750` (including `Adreno (TM) 75
 
 ## Before running
 
-1. **Keep the repository private.** Workflows refuse public repositories and any repository other than `Daniel24KF/Rs`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
+1. **Keep the repository private.** Workflows refuse public repositories and any repository other than `Daniel24KF/dummywar-android`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
 2. **Provision an adequate runner.** `ubuntu-latest` is a label, not a 16 GB guarantee, especially for private repositories. The build checks actual RAM and at least 45 GiB free disk before downloading. Default minimum RAM is 14 GiB. Configure an eligible GitHub larger runner and enter its label if needed. Lowering the threshold can OOM; even 16 GB cannot guarantee AssetRipper will fit. Private Actions minutes, storage and larger runners may be billed. No automatic purchases are made.
 3. **Use a trusted archive.** Optionally enter its known SHA-256 (strongly recommended). Never build unknown/untrusted recovered code while supplying Unity licensing credentials: Unity can execute Editor scripts during import. The download URL is visible to people who can see this private workflow/run; do not put bearer tokens in it.
 4. **Check the original engine version.** The workflow records it in `source-version.txt`. Unity 2020.3.49f1 is requested explicitly, but downgrading a newer game export can be unsupported. The patcher warns; changing a version file does not convert serialized formats.
 5. **Supply valid Unity licensing.** See below. A Steam game license is not a Unity Editor build license.
 6. **Expect source-level port work.** Decompiled C# can contain invalid constructs, platform APIs and missing dependencies. Steam stubs cannot be comprehensive without the real exported API surface. Separate `.asmdef` assemblies, plugins, input overloads, alternate mod-discovery paths and scenes need manual inspection when diagnostics identify them. If no enabled scenes are recovered, the build stops rather than inventing scene order.
 
-## Unity licensing: important correction
+## Unity licensing: server configuration (no ULF secret)
 
-The requested `game-ci/unity-request-activation-file@v2` is **deprecated**. Its current `src/index.ts` unconditionally fails and points to [GameCI activation instructions](https://game.ci/docs/github/activation). It does not currently accept a working `unityVersion` input. Therefore a guaranteed one-click **free Personal `.ulf`** path cannot honestly be promised.
+The build and its bounded retry no longer consume `UNITY_LICENSE`. Both use:
 
-`request-activation.yml` contains the requested v2 action behind an **off-by-default diagnostic option**. The useful legacy attempt instead runs the Unity **2020.3.49f1** container's `-createManualActivationFile` command directly and uploads an ALF only if one actually exists. The workflow still fails if no ALF is generated. The image/tag and licensing server availability have not been runtime-tested here.
+```yaml
+env:
+  UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
+  UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+with:
+  unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}
+```
 
-If Unity still permits manual activation for your account/license:
+Configure these repository Actions secrets in **`Daniel24KF/dummywar-android`**:
 
-1. On your phone, open the private repository → **Actions** → **Request legacy Unity activation file** → **Run workflow**. Leave the deprecated-action option off.
-2. Download and extract the private `Unity-2020.3.49f1-activation-request` artifact. Treat its hardware/account data as sensitive.
-3. Visit <https://license.unity3d.com/manual>, upload the `.alf`, and follow Unity's instructions **if your license supports this path**. If Unity refuses Personal/manual activation, use its currently supported CI licensing method; generating another ALF does not override that policy.
-4. Store the full valid `.ulf` contents as repository Actions secret **`UNITY_LICENSE`** under Settings → Secrets and variables → Actions. Where required by GameCI's supported activation method, also set **`UNITY_EMAIL`** and **`UNITY_PASSWORD`**. Enter these only into GitHub Secrets, never chat, source files or workflow-dispatch fields.
+- **`UNITY_USERNAME`**: your Unity account email (mapped to GameCI's `UNITY_EMAIL`).
+- **`UNITY_PASSWORD`**: your Unity account password.
+- **`UNITY_LICENSING_SERVER`**: the address of an **actual, reachable Unity licensing server** with an available license/entitlement compatible with this Editor version and GameCI. This is not the Unity website, an account username, or an arbitrary activation URL. Configure server networking/access according to Unity's and GameCI's supported instructions.
 
-The build workflow currently requires `UNITY_LICENSE`. A supported serial/license-server setup may require deliberate changes to that preflight and GameCI environment; it is not automatically provisioned. If the license request workflow fails, inspect its private job logs and current GameCI guidance. No licensing checks are bypassed.
+The first two secrets were reported as already configured by the owner; this session cannot inspect them because destination repository access is denied. Do not paste credentials into chat or commit them. No secrets are copied between repositories.
+
+**Username/password alone are not a Unity licensing server or an Editor license.** The scaffold does not provision a server or claim that account login alone can activate Unity 2020.3.49f1. If no server is available, choose a currently supported licensed CI method and deliberately adapt the workflow; see [GameCI activation instructions](https://game.ci/docs/github/activation). A serial-based method may require a valid `UNITY_SERIAL`; it is not enabled implicitly. No licensing checks are bypassed.
+
+`scripts/check_unity_license.sh` checks that all three configuration values are nonempty before any game archive download. It never prints their contents. This is only a configuration check, not proof of server connectivity or successful license acquisition. Actual licensing happens inside `game-ci/unity-builder@v4`.
+
+### Optional legacy activation workflow
+
+`request-activation.yml` is retained as an independent, manual legacy diagnostic; it is **not a prerequisite** for the server-licensed APK workflow. `game-ci/unity-request-activation-file@v2` is deprecated and its current source unconditionally fails, so it remains behind an off-by-default diagnostic option. The workflow instead attempts Unity 2020.3.49f1's `-createManualActivationFile` and uploads an ALF only if one exists. Manual activation at <https://license.unity3d.com/manual> may not support your account/license today. An ALF is not a license, and producing one does not configure a licensing server. Neither this legacy path nor server activation has been runtime-tested here.
 
 ## Run the build from a phone
 
 After deployment and licensing setup:
 
-1. Open the **private `Daniel24KF/Rs` repository** → Actions → **Build private Android APK** → Run workflow.
+1. Open the **private `Daniel24KF/dummywar-android` repository** → Actions → **Build private Android APK** → Run workflow.
 2. Select the branch containing these files. GitHub normally exposes manual workflows after the workflow exists on the default branch, so merge the pull request first if the workflow is not listed. No alternate branch is created by this scaffold.
 3. Supply an adequately sized runner label, the archive URL (refresh if expired), and preferably the archive's SHA-256.
 4. Wait for the run. If it fails, download `private-port-diagnostics-*`; inspect the patch warnings, compiler report, source version and Unity/AssetRipper logs. A successful patcher run is not proof of a successful game port.
@@ -100,6 +116,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **16 passing tests** covering exact private-repository workflow guards, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **18 passing tests** covering exact private-repository workflow guards, server licensing configuration and missing-secret checks, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
 Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.

@@ -1,6 +1,8 @@
 import importlib.util
 from pathlib import Path
+import os
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -15,7 +17,7 @@ from validate_archive import validate
 
 class WorkflowGuardTests(unittest.TestCase):
     def test_workflows_require_exact_private_repository(self):
-        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'"
+        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/dummywar-android'"
         for name in ('build-apk.yml', 'request-activation.yml'):
             with self.subTest(workflow=name):
                 text = (ROOT / '.github/workflows' / name).read_text()
@@ -23,6 +25,40 @@ class WorkflowGuardTests(unittest.TestCase):
                               if line.startswith('    if:')]
                 self.assertEqual(job_guards, [expected])
                 self.assertNotIn('rf-mobile-private', text)
+
+    def test_build_and_retry_use_server_and_username_secrets(self):
+        text = (ROOT / '.github/workflows/build-apk.yml').read_text()
+        self.assertNotIn('UNITY_LICENSE', text)
+        self.assertNotIn('secrets.UNITY_EMAIL', text)
+        self.assertEqual(text.count('uses: game-ci/unity-builder@v4'), 2)
+        for step in text.split('uses: game-ci/unity-builder@v4')[1:]:
+            builder = step.split('\n      - ', 1)[0]
+            self.assertIn('UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}', builder)
+            self.assertIn('UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}', builder)
+            self.assertIn('unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}', builder)
+        self.assertIn('UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}', text)
+        self.assertLess(text.index('bash scripts/check_unity_license.sh'),
+                        text.index('- name: Download and validate owned archive'))
+
+
+class LicensePreflightTests(unittest.TestCase):
+    def test_configuration_requires_server_and_credentials_without_logging_secrets(self):
+        configured = {'UNITY_EMAIL': 'synthetic-user@example.invalid',
+                      'UNITY_PASSWORD': 'synthetic-password-do-not-log',
+                      'UNITY_LICENSING_SERVER': 'http://synthetic-license.invalid'}
+        cases = [None, 'UNITY_EMAIL', 'UNITY_PASSWORD', 'UNITY_LICENSING_SERVER', 'all']
+        for missing in cases:
+            with self.subTest(missing=missing):
+                env = {'PATH': os.environ.get('PATH', '/usr/bin:/bin'), **configured}
+                for key in (configured if missing == 'all' else [missing]):
+                    env.pop(key, None)
+                result = subprocess.run(['bash', str(ROOT / 'scripts/check_unity_license.sh')],
+                                        env=env, text=True, capture_output=True)
+                self.assertEqual(result.returncode, 0 if missing is None else 1)
+                for value in configured.values():
+                    self.assertNotIn(value, result.stdout + result.stderr)
+                if missing == 'UNITY_LICENSING_SERVER':
+                    self.assertIn('Username/password alone', result.stdout)
 
 
 class PatcherTests(unittest.TestCase):

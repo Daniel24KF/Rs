@@ -28,7 +28,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: github.event.repository.private == true && github.repository == 'Daniel24KF/dummywar-android'
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 350
     defaults:
@@ -42,11 +42,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           MINIMUM_RAM_GIB: ${{ inputs.minimum_ram_gib }}
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSING_SERVER: ${{ secrets.UNITY_LICENSING_SERVER }}
         run: |
           set -euo pipefail
           test "$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')" = true
-          test -n "$UNITY_LICENSE" || { echo '::error::Set a valid UNITY_LICENSE repository secret; see README licensing limitations.'; exit 1; }
+          bash scripts/check_unity_license.sh
           python3 - <<'PY'
           import os, shutil
           minimum = float(os.environ['MINIMUM_RAM_GIB'])
@@ -123,10 +125,10 @@ jobs:
         continue-on-error: true
         uses: game-ci/unity-builder@v4
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
+          unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}
           projectPath: unity_project
           unityVersion: 2020.3.49f1
           targetPlatform: Android
@@ -148,10 +150,10 @@ jobs:
         if: steps.unity.outcome == 'failure' && steps.autofix.outputs.changed == 'true'
         uses: game-ci/unity-builder@v4
         env:
-          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_USERNAME }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
+          unityLicensingServer: ${{ secrets.UNITY_LICENSING_SERVER }}
           projectPath: unity_project
           unityVersion: 2020.3.49f1
           targetPlatform: Android
