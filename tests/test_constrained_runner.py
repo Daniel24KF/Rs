@@ -167,6 +167,8 @@ class ConstrainedWorkflowTests(unittest.TestCase):
         self.assertEqual(int('0x180000000', 16), 6 * 1024**3)
         self.assertEqual(text.count('DOTNET_GCHeapHardLimit:'), 1)
         self.assertLess(export.index('python3 scripts/export_project.py'), export.index('python3 scripts/cleanup_export_inputs.py'))
+        exporter = (ROOT / 'scripts/export_project.py').read_text()
+        self.assertLess(exporter.index('export_root.mkdir'), exporter.index("call(base, '/Export/UnityProject'"))
         script = (ROOT / 'scripts/setup_swap.sh').read_text()
         self.assertIn('swapon --show --bytes', script)
         self.assertIn('free -h', script)

@@ -49,6 +49,9 @@ def main():
                  'ShaderExportMode': 'Dummy'})
             call(base, '/LoadFolder', {'Path': str(args.input.resolve())})
             export_root = Path('work/export').resolve()
+            # AssetRipper 1.1.7 deletes the target directory before recreating it.
+            # Create it first or the HTTP command silently redirects without exporting.
+            export_root.mkdir(parents=True, exist_ok=True)
             call(base, '/Export/UnityProject', {'Path': str(export_root)})
             candidates = [p.parent for p in export_root.rglob('Assets')
                           if p.is_dir() and (p.parent / 'ProjectSettings').is_dir()]
