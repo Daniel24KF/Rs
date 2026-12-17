@@ -58,6 +58,28 @@ class ArchiveDownloadTests(unittest.TestCase):
             self.assertEqual(report['attempts'][0]['kind'], 'zip')
             self.assertFalse(fetch.call_args.args[2].exists())  # cookie jar destroyed
 
+    def test_mediafire_landing_page_resolves_current_rar_url(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bodies = iter((b'<html><a id="downloadButton" href="https://download1648.mediafire.com/signed/game.rar">Download</a></html>',
+                           b'Rar!\x1a\x07\x01\x00synthetic'))
+
+            def fetch(url, output, cookies):
+                body = next(bodies)
+                output.write_bytes(body)
+                return {'curl_exit': 0, 'http_status': 200,
+                        'content_type': 'text/html' if body.startswith(b'<') else 'application/octet-stream',
+                        'bytes_received': len(body)}
+
+            page = 'https://www.mediafire.com/file/wpqys0d8n6qsth0/Ravenfield-SteamRIP.com.rar/file?action=check'
+            with patch('download_archive.curl_fetch', side_effect=fetch) as request, patch('download_archive.validate') as validate:
+                report = download(page, output=root / 'archive.rar', report_path=root / 'report.json')
+            self.assertTrue(report['validated'])
+            self.assertEqual(request.call_count, 2)
+            self.assertEqual([item['kind'] for item in report['attempts']], ['html', 'rar'])
+            self.assertNotIn('signed/game.rar', (root / 'report.json').read_text())
+            validate.assert_called_once()
+
     def test_rar_signature_is_recognized_and_validated(self):
         with tempfile.TemporaryDirectory() as tmp:
             body = b'Rar!\x1a\x07\x01\x00fixture'

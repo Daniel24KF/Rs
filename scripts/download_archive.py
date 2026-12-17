@@ -4,6 +4,7 @@
 Never log cookie values, signed redirect URLs, response bodies, or proprietary data.
 """
 import hashlib
+from html.parser import HTMLParser
 import json
 import os
 from pathlib import Path
@@ -49,6 +50,30 @@ def kind(path):
     return 'non-archive'
 
 
+class MediaFireButtonParser(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.href = ''
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag.lower() == 'a' and attrs.get('id') == 'downloadButton':
+            self.href = attrs.get('href', '')
+
+
+def mediafire_direct_url(page):
+    parser = MediaFireButtonParser()
+    parser.feed(page.read_text(errors='replace'))
+    if not parser.href:
+        return ''
+    from urllib.parse import urljoin
+    resolved = urljoin('https://www.mediafire.com/', parser.href)
+    parsed = urlsplit(resolved)
+    if parsed.scheme != 'https' or not re.fullmatch(r'download[0-9]+\.mediafire\.com', parsed.hostname or '', re.I):
+        return ''
+    return resolved
+
+
 def filebin_confirmation(path, cookies):
     with path.open('rb') as stream:
         sample = stream.read(65536).lower()
@@ -91,6 +116,13 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
                 if not output.is_file():
                     raise ArchiveDownloadError('Archive transfer produced no file.')
                 metadata['kind'] = kind(output)
+                if metadata['kind'] == 'html' and parsed.hostname.lower() in ('mediafire.com', 'www.mediafire.com'):
+                    direct_url = mediafire_direct_url(output)
+                    if direct_url:
+                        print('::notice::Resolved the MediaFire file page to its current direct download link; the signed URL is not logged.')
+                        metadata = curl_fetch(direct_url, output, cookies)
+                        report['attempts'].append(metadata)
+                        metadata['kind'] = kind(output) if output.is_file() else 'missing'
                 if metadata['kind'] in ('zip', 'rar'):
                     break
                 if attempt == 0 and parsed.hostname.lower() == 'filebin.net' and metadata['kind'] == 'html' and filebin_confirmation(output, cookies):
