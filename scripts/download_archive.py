@@ -115,7 +115,10 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
             cookies = Path(directory) / 'cookies.txt'
             cookies.touch(mode=0o600)
             for attempt in range(2):
-                metadata = curl_fetch(request_url, output, cookies)
+                if parsed.hostname.lower() in ('mediafire.com', 'www.mediafire.com'):
+                    metadata = curl_fetch(request_url, output, cookies, referer='https://www.mediafire.com/')
+                else:
+                    metadata = curl_fetch(request_url, output, cookies)
                 report['attempts'].append(metadata)
                 if metadata['curl_exit'] != 0:
                     status = metadata['http_status']

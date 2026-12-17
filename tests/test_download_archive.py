@@ -66,6 +66,7 @@ class ArchiveDownloadTests(unittest.TestCase):
 
             def fetch(url, output, cookies, referer=''):
                 if url.startswith('https://www.mediafire.com/file/'):
+                    self.assertEqual(referer, 'https://www.mediafire.com/')
                     self.assertNotIn('action=check', url)
                 body = next(bodies)
                 output.write_bytes(body)
