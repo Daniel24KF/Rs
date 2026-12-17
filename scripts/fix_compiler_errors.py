@@ -45,6 +45,19 @@ def fix(project, logs):
             'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors require manual porting.'}
 
 
+def public_diagnostics(lines):
+    """Return concise path-free compiler messages for GitHub annotations."""
+    result = []
+    for line in lines:
+        match = re.search(r'error (CS\d+): (.*)', line)
+        if not match:
+            continue
+        message = match.group(2).split(' [', 1)[0].strip()
+        message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')[:500]
+        result.append(f'{match.group(1)}: {message}')
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--project', default='unity_project')
@@ -53,6 +66,11 @@ def main():
     report = fix(args.project, args.logs)
     Path(args.logs).mkdir(exist_ok=True, parents=True)
     Path(args.logs, 'compiler-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    summaries = public_diagnostics(report['compiler_errors'])
+    if summaries:
+        print(f'::notice::Unity reported {len(summaries)} compiler error(s); concise diagnostics follow.')
+        for summary in summaries[:20]:
+            print(f'::error title=Unity compiler diagnostic::{summary}')
     output = f"changed={'true' if report['changed'] else 'false'}\n"
     import os
     if os.getenv('GITHUB_OUTPUT'):
