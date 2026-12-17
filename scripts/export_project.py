@@ -71,4 +71,16 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    try:
+        main()
+    except Exception as error:
+        # Surface a compact, path-free failure annotation: full AssetRipper logs
+        # remain in the short-lived diagnostics artifact, not in public output.
+        kind = type(error).__name__
+        message = str(error).splitlines()[0][:300]
+        Path('logs').mkdir(exist_ok=True)
+        Path('logs/export-error.json').write_text(json.dumps(
+            {'error_type': kind, 'message': message}, indent=2) + '\n')
+        safe = f'{kind}: {message}'.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+        print(f'::error title=AssetRipper export failed::{safe}')
+        raise
