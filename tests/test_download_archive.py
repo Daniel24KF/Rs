@@ -65,6 +65,8 @@ class ArchiveDownloadTests(unittest.TestCase):
                            b'Rar!\x1a\x07\x01\x00synthetic'))
 
             def fetch(url, output, cookies, referer=''):
+                if url.startswith('https://www.mediafire.com/file/'):
+                    self.assertNotIn('action=check', url)
                 body = next(bodies)
                 output.write_bytes(body)
                 return {'curl_exit': 0, 'http_status': 200,

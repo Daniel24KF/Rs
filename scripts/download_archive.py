@@ -107,12 +107,15 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
     output.parent.mkdir(parents=True, exist_ok=True)
     report_path.parent.mkdir(parents=True, exist_ok=True)
     report = {'attempts': [], 'validated': False}
+    request_url = url
+    if parsed.hostname.lower() in ('mediafire.com', 'www.mediafire.com') and parsed.query.lower() == 'action=check':
+        request_url = parsed._replace(query='').geturl()
     try:
         with tempfile.TemporaryDirectory(prefix='rf-archive-cookies-') as directory:
             cookies = Path(directory) / 'cookies.txt'
             cookies.touch(mode=0o600)
             for attempt in range(2):
-                metadata = curl_fetch(url, output, cookies)
+                metadata = curl_fetch(request_url, output, cookies)
                 report['attempts'].append(metadata)
                 if metadata['curl_exit'] != 0:
                     status = metadata['http_status']
@@ -125,7 +128,7 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
                     direct_url = mediafire_direct_url(output)
                     if direct_url:
                         print('::notice::Resolved the MediaFire file page to its current direct download link; the signed URL is not logged.')
-                        metadata = curl_fetch(direct_url, output, cookies, referer=url)
+                        metadata = curl_fetch(direct_url, output, cookies, referer=request_url)
                         report['attempts'].append(metadata)
                         metadata['kind'] = kind(output) if output.is_file() else 'missing'
                 if metadata['kind'] in ('zip', 'rar'):
