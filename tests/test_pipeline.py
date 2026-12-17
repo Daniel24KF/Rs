@@ -32,7 +32,7 @@ class WorkflowGuardTests(unittest.TestCase):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertNotIn('game-ci/unity-builder', text)
         self.assertEqual(set(re.findall(r'secrets\.([A-Z_]+)', text)),
-                         {'UNITY_USERNAME', 'UNITY_PASSWORD', 'UNITY_LICENSE', 'RAVENFIELD_ARCHIVE_URL'})
+                         {'UNITY_EMAIL', 'UNITY_USERNAME', 'UNITY_PASSWORD', 'UNITY_LICENSE', 'RAVENFIELD_ARCHIVE_URL'})
         self.assertEqual(text.count('run: bash scripts/build_android.sh'), 2)
         self.assertEqual(text.count('UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}'), 3)
         self.assertIn('run: bash scripts/build_android.sh logs/unity-first.log', text)
@@ -55,7 +55,7 @@ class WorkflowGuardTests(unittest.TestCase):
                         "allow-security-alert: 'true'", 'android-sdk-ndk-tools android-open-jdk'):
             self.assertIn(setting, text)
         self.assertIn('uses: buildalon/activate-unity-license@v3', text)
-        for setting in ('license: personal', 'username: ${{ secrets.UNITY_USERNAME }}',
+        for setting in ('license: personal', 'username: ${{ secrets.UNITY_EMAIL || secrets.UNITY_USERNAME }}',
                         'password: ${{ secrets.UNITY_PASSWORD }}', 'return-license: always'):
             self.assertIn(setting, text)
         self.assertLess(text.index('uses: buildalon/unity-setup@v3'),

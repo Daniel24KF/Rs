@@ -91,7 +91,7 @@ Each attempt records only safe metadata (HTTP status, content type, byte count a
 
 Choose one Unity Personal activation method in repository Actions secrets for **`Daniel24KF/Rs`**:
 
-- **Account sign-in:** `UNITY_USERNAME` (Unity ID email) and `UNITY_PASSWORD`.
+- **Account sign-in:** `UNITY_EMAIL` (preferred, matching the working ChickenWar setup) or `UNITY_USERNAME` (alias), plus `UNITY_PASSWORD`.
 - **License file:** `UNITY_LICENSE` containing the valid `Unity_lic.ulf` text or base64 value. Buildalon's activation action reads this environment variable and tries the license file before falling back to account sign-in. The preflight accepts the license file instead of username/password and never prints the secret contents.
 
 Do not paste credentials or license contents into chat or commit them. A license file must be valid for the runner/editor; an invalid or machine-bound `.ulf` can still fail activation. The previous run's `Invalid Credential` result means the username/password path failed; it does not test the license-file path.
@@ -102,7 +102,7 @@ Do not paste credentials or license contents into chat or commit them. A license
     UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
   with:
     license: personal
-    username: ${{ secrets.UNITY_USERNAME }}
+    username: ${{ secrets.UNITY_EMAIL || secrets.UNITY_USERNAME }}
     password: ${{ secrets.UNITY_PASSWORD }}
     return-license: always
 ```
