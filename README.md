@@ -1,10 +1,10 @@
-# Ravenfield Mobile — private interoperability build scaffold
+# Ravenfield Mobile — public interoperability build scaffold
 
 **Status:** scripts and workflow definitions prepared and locally tested. No game archive was downloaded to Arena, no Unity build has run, and no APK has been produced. This is an experimental porting scaffold, not a verified automatic Ravenfield-to-Android converter.
 
 ## Repository and deployment
 
-The workflows are configured for the existing **private `Daniel24KF/Rs` repository**. Both require `github.event.repository.private == true` and the exact owner/repository identity `github.repository == 'Daniel24KF/Rs'`; public repositories and other owners or repository names are rejected. No separate repository needs to be created.
+The workflows are configured for the existing **public `Daniel24KF/Rs` repository** and restricted to that exact owner/repository identity. Public visibility is intentional; do not place credentials, proprietary game files, private logs, or sensitive activation requests in public artifacts or workflow inputs. No separate repository needs to be created.
 
 The archive-retrieval update is based on `Rs` main at `9fba644` and developed on `arena/b369e363-rs`. The build runs directly on the Ubuntu host using Buildalon to install and activate Unity Personal. Configure the two account secrets and runner prerequisites below. Pushing or merging these files does not automatically trigger a build; both workflows are manual-only.
 
@@ -31,7 +31,7 @@ tests/test_constrained_runner.py
 tests/test_download_archive.py
 ```
 
-- A manual, private-repository-only build workflow; **no push or pull-request triggers**.
+- A manual build workflow restricted to this repository; **no push or pull-request triggers**.
 - Runner-only HTTPS `curl -L` retrieval with a temporary cookie jar, optional known SHA-256 verification, ZIP/path-safety validation and `7z` extraction. Archive validation/extraction now precedes Unity installation and Personal activation; invalid inputs fail without acquiring a license seat.
 - AssetRipper **1.1.7**, using its actual `AssetRipper_linux_x64.zip` release and verified localhost form endpoints. There is no invented `-i`/`-o` CLI, `.tar.xz` filename, or unverified animation-skip flag. Original animation clips are retained; export/animation failures stop the build with diagnostics rather than deleting animation data. The release digest is checked when GitHub supplies one.
 - A conservative patcher preserving recovered `.meta` GUIDs. Steamworks source and SteamManager are excluded on Android, common Steam desktop APIs get a bounded no-op shim, and Steam plugin import metadata is disabled. It reports Steam as unavailable, never as authenticated or entitled. Unknown signatures remain compiler errors. It does **not** modify ownership checks to claim success.
@@ -41,7 +41,7 @@ tests/test_download_archive.py
 - Host-runner Unity setup with `buildalon/unity-setup@v3` (2020.3.49f1, Android SDK/NDK and OpenJDK), Ubuntu shared libraries, and Personal activation through `buildalon/activate-unity-license@v3`. Only the username and password secrets are used; the action's post hook is configured with `return-license: always`.
 - A version-specific Unity Editor build method: Android ARM64 only, IL2CPP, Vulkan first/GLES3 fallback, multithreaded rendering, ASTC 6×6 overrides, APK output (not AAB), and fallback shader retention. `scripts/build_android.sh` invokes the installed `"$UNITY_EDITOR_PATH" -batchmode -quit -nographics` with the Android target and `RFMobile.Editor.MobileBuild.Build` method. The first attempt and bounded retry share this helper; neither uses Docker or GameCI Builder.
 - One bounded compiler-error repair/retry: qualify known ambiguous `UnityEngine.Object` static calls. It does **not** erase methods, invent missing APIs, add arbitrary `dynamic` stubs, or hide unresolved errors.
-- APK existence/ARM64 IL2CPP checks, SHA-256, and authenticated private Actions artifacts with three-day retention. No Releases, Pages, external Filebin upload, extracted-asset commit, or public mirror.
+- APK existence/ARM64 IL2CPP checks, SHA-256, and GitHub Actions artifacts (treat them as accessible to repository viewers) with three-day retention. No Releases, Pages, external Filebin upload, extracted-asset commit, or public mirror.
 
 ## Device profiles (targets, not performance guarantees)
 
@@ -60,9 +60,9 @@ GPU detection accepts Adreno strings containing `750` (including `Adreno (TM) 75
 
 ## Before running
 
-1. **Keep the repository private.** Workflows refuse public repositories and any repository other than `Daniel24KF/Rs`. Do not later change visibility: Actions logs/artifacts follow repository access. Restrict collaborators and delete artifacts when finished.
+1. **Repository is intentionally public.** Workflows permit this public repository but remain restricted to `Daniel24KF/Rs`. Actions logs and artifacts may be visible to repository viewers: never upload proprietary inputs, credentials, licenses, or sensitive reports. Restrict artifact contents and retention, and do not use the legacy activation workflow on a public repository.
 2. **Constrained-runner attempt.** Defaults now permit **7 GiB physical RAM / 28 GiB free disk before swap allocation and installation**. The first action frees disk while preserving Android and the tool cache (`android: false`, `tool-cache: false`, `swap-storage: true`); that action removes old swap, it does not create new swap. After preflight, `scripts/setup_swap.sh` explicitly provisions **16 GiB swap**, restricts the file to mode 600, activates it, and runs `swapon --show --bytes`, `free -h` and `df -h`. It prefers a separately mounted `/mnt` with capacity, otherwise uses the runner temporary filesystem. Private Actions minutes/storage may be billed; no larger runner is automatically purchased.
-3. **Use a trusted archive.** Optionally enter its known SHA-256 (strongly recommended). Never build unknown/untrusted recovered code while supplying Unity licensing credentials: Unity can execute Editor scripts during import. The download URL is visible to people who can see this private workflow/run; do not put bearer tokens in it.
+3. **Provide an authorized, trusted ZIP or RAR archive.** Set the direct HTTPS archive URL as the `RAVENFIELD_ARCHIVE_URL` Actions secret (not a workflow input, to avoid exposing signed links in public run metadata), and optionally enter the archive's known SHA-256 (strongly recommended). Hosted-file landing pages are not accepted as direct archive inputs. RAR validation requires 7-Zip; both formats are checked for unsafe paths, links and expanded size before extraction. Never build unknown/untrusted recovered code while supplying Unity licensing credentials: Unity can execute Editor scripts during import.
 4. **Check the original engine version.** The workflow records it in `source-version.txt`. Unity 2020.3.49f1 is requested explicitly, but downgrading a newer game export can be unsupported. The patcher warns; changing a version file does not convert serialized formats.
 5. **Configure Unity Personal credentials and eligibility.** See below. A Steam game license is not a Unity Editor build license.
 6. **Expect source-level port work.** Decompiled C# can contain invalid constructs, platform APIs and missing dependencies. Steam stubs cannot be comprehensive without the real exported API surface. Separate `.asmdef` assemblies, plugins, input overloads, alternate mod-discovery paths and scenes need manual inspection when diagnostics identify them. If no enabled scenes are recovered, the build stops rather than inventing scene order.
@@ -115,17 +115,17 @@ The activation action provides its own post hook, which runs after the job's nor
 
 ### Optional legacy activation workflow
 
-`request-activation.yml` remains an independent manual legacy diagnostic, guarded to this same private repository. It is **not needed** for the APK workflow. Its deprecated GameCI action is off by default; its alternative attempts to create an ALF. An ALF is not a license, and support for manual activation is account/version dependent. The host Personal build does not consume that artifact.
+`request-activation.yml` remains an independent manual legacy diagnostic, guarded to this same repository. It is **not needed** for the APK workflow. Its deprecated GameCI action is off by default; its alternative attempts to create an ALF. An ALF is not a license, and support for manual activation is account/version dependent. The host Personal build does not consume that artifact.
 
 ## Run the build from a phone
 
 After deployment and licensing setup:
 
-1. Open the **private `Daniel24KF/Rs` repository** → Actions → **Build private Android APK** → Run workflow.
+1. Open the public `Daniel24KF/Rs` repository → Actions → **Build Android APK** → Run workflow.
 2. Select the branch containing these files. GitHub normally exposes manual workflows after the workflow exists on the default branch, so merge the pull request first if the workflow is not listed. No alternate branch is created by this scaffold.
 3. Supply an adequately sized runner label, the archive URL (refresh if expired), and preferably the archive's SHA-256.
-4. Wait for the run. If it fails, download `private-port-diagnostics-*`; inspect the patch warnings, compiler report, source version and Unity/AssetRipper logs. A successful patcher run is not proof of a successful game port.
-5. Only after a successful Unity build and APK verification, download the private `Ravenfield_Mobile` artifact, extract `Ravenfield_Mobile.apk`, and install it on your own device. It is a personal debug-signed APK. A fresh runner may use a different debug key: uninstalling an old APK may be required and can delete app data. Back up mods/saves first. Stable private signing can be added later with a user-owned keystore in Secrets.
+4. Wait for the run. If it fails, download `port-diagnostics-*`; inspect the patch warnings, compiler report, source version and Unity/AssetRipper logs. A successful patcher run is not proof of a successful game port.
+5. Only after a successful Unity build and APK verification, download the `Ravenfield_Mobile` artifact, extract `Ravenfield_Mobile.apk`, and install it on your own device. It is a personal debug-signed APK. A fresh runner may use a different debug key: uninstalling an old APK may be required and can delete app data. Back up mods/saves first. Stable private signing can be added later with a user-owned keystore in Secrets.
 
 No build is automatically triggered before runner cost, privacy and license prerequisites are satisfied.
 
@@ -145,6 +145,6 @@ python3 -m unittest discover -s tests -v
 python3 -m py_compile scripts/*.py
 ```
 
-Current validation: **49 passing tests** covering bounded cookie-session retry, ZIP/HTML/error classification, safe download metadata and early archive validation, the 7/28 GiB resource thresholds, mocked swap allocation/fallback/failure cleanup, safe scratch cleanup, AssetRipper-only GC scope, resource annotations/reporting, skipped-build verification guards, exact private-repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
+Current validation: **49 passing tests** covering bounded cookie-session retry, ZIP/HTML/error classification, safe download metadata and early archive validation, the 7/28 GiB resource thresholds, mocked swap allocation/fallback/failure cleanup, safe scratch cleanup, AssetRipper-only GC scope, resource annotations/reporting, skipped-build verification guards, exact repository workflow guards, host setup/CLI execution, two-secret preflight, license-return configuration, archive traversal/symlink rejection, safe call-site rewriting, mod-only filters, GUID preservation, repeatability, nonrecursive input fallback and bounded compiler fixes. Workflow YAML parses and all eight C# templates pass grammar parsing. Those checks are **not** a Unity API compile or device test. A full workflow linter could not be downloaded in this network-restricted container.
 
-Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; private Actions artifacts are the only configured APK distribution path.
+Use this only for your privately owned copy and permitted personal interoperability. Keep game data, generated Unity exports, licenses and APKs out of Git. `.gitignore` excludes those outputs; GitHub Actions artifacts are the only configured APK distribution path; assume artifacts are visible to repository viewers.

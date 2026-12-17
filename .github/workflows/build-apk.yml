@@ -1,20 +1,15 @@
-name: Build private Android APK
+name: Build Android APK
 on:
   workflow_dispatch:
     inputs:
       runner_label:
-        description: 'Runner label (private ubuntu-latest may have less than 16 GB; select a larger runner if needed)'
+        description: 'Runner label (public ubuntu-latest may have less than 16 GB; select a larger runner if needed)'
         default: ubuntu-latest
         required: true
         type: string
       minimum_ram_gib:
         description: 'Minimum physical RAM in GiB before setup (7 minimum; swap is not a RAM guarantee)'
         default: '7'
-        required: true
-        type: string
-      archive_url:
-        description: 'HTTPS ZIP URL containing your personally owned game (downloaded only on runner)'
-        default: https://filebin.net/vr98ypb066fj1sh4/Ravenfield.zip
         required: true
         type: string
       archive_sha256:
@@ -28,7 +23,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   build:
-    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: github.repository == 'Daniel24KF/Rs'
     runs-on: ${{ inputs.runner_label }}
     timeout-minutes: 350
     defaults:
@@ -44,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Private repository, license, memory and disk preflight
+      - name: Repository identity, license, memory and disk preflight
         env:
           GH_TOKEN: ${{ github.token }}
           MINIMUM_RAM_GIB: ${{ inputs.minimum_ram_gib }}
@@ -52,15 +47,10 @@ jobs:
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         run: |
           set -euo pipefail
-          if ! private="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.private')"; then
-            echo '::error::Cannot verify repository privacy through the GitHub API. Check workflow token permissions.'
+          if [[ "$GITHUB_REPOSITORY" != 'Daniel24KF/Rs' ]]; then
+            echo '::error::This workflow is restricted to Daniel24KF/Rs.'
             exit 1
           fi
-          if [[ "$private" != true ]]; then
-            echo '::error::Repository is not private; refusing to download or build proprietary inputs.'
-            exit 1
-          fi
-          echo '::notice::Repository privacy verified.'
           bash scripts/check_unity_license.sh
           echo '::notice::Unity credential configuration is present (values not displayed).'
           python3 scripts/check_runner_resources.py --minimum-ram-gib "$MINIMUM_RAM_GIB"
@@ -87,7 +77,7 @@ jobs:
           mkdir -p work/game work/assetripper logs
       - name: Download and validate owned archive (runner only)
         env:
-          ARCHIVE_URL: ${{ inputs.archive_url }}
+          ARCHIVE_URL: ${{ secrets.RAVENFIELD_ARCHIVE_URL }}
           ARCHIVE_SHA256: ${{ inputs.archive_sha256 }}
         run: |
           set -euo pipefail
@@ -198,7 +188,7 @@ jobs:
             echo '::error::Unexpected ARMv7 libraries'; exit 1
           fi
           sha256sum build/Android/Ravenfield_Mobile.apk > logs/apk-sha256.txt
-      - name: Upload APK to authenticated private Actions storage only
+      - name: Upload APK as a GitHub Actions artifact
         if: success()
         uses: actions/upload-artifact@v4
         with:
@@ -207,11 +197,11 @@ jobs:
           if-no-files-found: error
           retention-days: 3
           compression-level: 0
-      - name: Upload private diagnostics (no assets or license files)
+      - name: Upload diagnostics (no assets or license files)
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: private-port-diagnostics-${{ github.run_attempt }}
+          name: port-diagnostics-${{ github.run_attempt }}
           path: |
             logs/*.log
             logs/*.json

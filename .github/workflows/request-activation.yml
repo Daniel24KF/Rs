@@ -10,7 +10,7 @@ permissions:
   contents: read
 jobs:
   activation:
-    if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'
+    if: github.repository == 'Daniel24KF/Rs'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -40,7 +40,7 @@ jobs:
           set -e
           echo "Unity request command exit code: $result"
           find activation -name '*.alf' -type f | grep -q . || { echo '::error::No ALF created. Use a currently supported Unity licensing method.'; exit 1; }
-      - name: Upload sensitive request privately
+      - name: Upload activation request artifact (sensitive)
         uses: actions/upload-artifact@v4
         with:
           name: Unity-2020.3.49f1-activation-request

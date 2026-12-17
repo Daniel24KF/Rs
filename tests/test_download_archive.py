@@ -58,6 +58,15 @@ class ArchiveDownloadTests(unittest.TestCase):
             self.assertEqual(report['attempts'][0]['kind'], 'zip')
             self.assertFalse(fetch.call_args.args[2].exists())  # cookie jar destroyed
 
+    def test_rar_signature_is_recognized_and_validated(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            body = b'Rar!\x1a\x07\x01\x00fixture'
+            with patch('download_archive.validate') as validate:
+                report, _ = self.run_download(Path(tmp), responses((body, 200, False)))
+            validate.assert_called_once()
+            self.assertEqual(report['attempts'][0]['kind'], 'rar')
+            self.assertTrue(report['validated'])
+
     def test_filebin_confirmation_cookie_retries_once(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

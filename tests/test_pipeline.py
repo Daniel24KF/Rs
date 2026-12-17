@@ -18,8 +18,8 @@ from validate_archive import validate
 
 
 class WorkflowGuardTests(unittest.TestCase):
-    def test_workflows_require_exact_private_repository(self):
-        expected = "if: github.event.repository.private == true && github.repository == 'Daniel24KF/Rs'"
+    def test_workflows_require_exact_repository(self):
+        expected = "if: github.repository == 'Daniel24KF/Rs'"
         for name in ('build-apk.yml', 'request-activation.yml'):
             with self.subTest(workflow=name):
                 text = (ROOT / '.github/workflows' / name).read_text()
@@ -32,7 +32,7 @@ class WorkflowGuardTests(unittest.TestCase):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertNotIn('game-ci/unity-builder', text)
         self.assertEqual(set(re.findall(r'secrets\.([A-Z_]+)', text)),
-                         {'UNITY_USERNAME', 'UNITY_PASSWORD'})
+                         {'UNITY_USERNAME', 'UNITY_PASSWORD', 'RAVENFIELD_ARCHIVE_URL'})
         self.assertEqual(text.count('run: bash scripts/build_android.sh'), 2)
         self.assertEqual(text.count('UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}'), 3)
         self.assertIn('run: bash scripts/build_android.sh logs/unity-first.log', text)

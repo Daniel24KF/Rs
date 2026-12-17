@@ -41,10 +41,12 @@ def kind(path):
     if zipfile.is_zipfile(path):
         return 'zip'
     with path.open('rb') as stream:
-        sample = stream.read(65536).lower().lstrip()
-    if sample.startswith(b'<!doctype html') or sample.startswith(b'<html'):
+        sample = stream.read(65536)
+    if sample.lower().lstrip().startswith((b'<!doctype html', b'<html')):
         return 'html'
-    return 'non-zip'
+    if sample.startswith(b'Rar!\x1a\x07\x00') or sample.startswith(b'Rar!\x1a\x07\x01\x00'):
+        return 'rar'
+    return 'non-archive'
 
 
 def filebin_confirmation(path, cookies):
@@ -89,14 +91,14 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
                 if not output.is_file():
                     raise ArchiveDownloadError('Archive transfer produced no file.')
                 metadata['kind'] = kind(output)
-                if metadata['kind'] == 'zip':
+                if metadata['kind'] in ('zip', 'rar'):
                     break
                 if attempt == 0 and parsed.hostname.lower() == 'filebin.net' and metadata['kind'] == 'html' and filebin_confirmation(output, cookies):
                     print('::notice::Filebin returned its download-confirmation page; retrying once with the cookie supplied by Filebin.')
                     continue
                 raise ArchiveDownloadError(
-                    f"Archive endpoint returned {metadata['kind']} data ({metadata['bytes_received']} bytes), not a readable ZIP. "
-                    'No extraction was attempted. Supply a valid direct HTTPS ZIP URL; removed, expired, truncated, or differently formatted inputs cannot be repaired by the build.')
+                    f"Archive endpoint returned {metadata['kind']} data ({metadata['bytes_received']} bytes), not a readable ZIP or RAR (non-zip input). "
+                    'No extraction was attempted. Supply a valid direct HTTPS archive URL.')
         if expected_sha256:
             with output.open('rb') as stream:
                 actual = hashlib.file_digest(stream, 'sha256').hexdigest()
@@ -109,7 +111,7 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
         except (ValueError, OSError, zipfile.BadZipFile) as error:
             raise ArchiveDownloadError('Archive rejected before extraction: ' + str(error)) from error
         report['validated'] = True
-        print(f'::notice::Archive ZIP validation passed ({output.stat().st_size} bytes); safe to proceed to 7z extraction.')
+        print(f"::notice::Archive {metadata['kind'].upper()} validation passed ({output.stat().st_size} bytes); safe to proceed to 7z extraction.")
         return report
     except (ArchiveDownloadError, OSError) as error:
         report['error'] = str(error)
