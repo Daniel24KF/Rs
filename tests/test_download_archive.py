@@ -64,7 +64,7 @@ class ArchiveDownloadTests(unittest.TestCase):
             bodies = iter((b'<html><a id="downloadButton" href="https://download1648.mediafire.com/signed/game.rar">Download</a></html>',
                            b'Rar!\x1a\x07\x01\x00synthetic'))
 
-            def fetch(url, output, cookies):
+            def fetch(url, output, cookies, referer=''):
                 body = next(bodies)
                 output.write_bytes(body)
                 return {'curl_exit': 0, 'http_status': 200,

@@ -21,14 +21,19 @@ class ArchiveDownloadError(RuntimeError):
     pass
 
 
-def curl_fetch(url, output, cookies):
-    result = subprocess.run([
+def curl_fetch(url, output, cookies, referer=''):
+    command = [
         'curl', '--fail', '--location', '--retry', '3', '--connect-timeout', '30',
         '--max-time', '1800', '--proto', '=https', '--proto-redir', '=https',
-        '--silent', '--show-error', '--cookie', str(cookies), '--cookie-jar', str(cookies),
+        '--silent', '--show-error', '--user-agent',
+        'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+        '--cookie', str(cookies), '--cookie-jar', str(cookies),
         '--output', str(output), '--write-out', '%{http_code}\n%{content_type}\n%{size_download}\n',
-        '--url', url,
-    ], capture_output=True, text=True)
+    ]
+    if referer:
+        command.extend(['--referer', referer])
+    command.extend(['--url', url])
+    result = subprocess.run(command, capture_output=True, text=True)
     fields = result.stdout.splitlines()
     # Only safe metadata is retained: do not store response headers or curl stderr,
     # which can contain cookies, request credentials or signed redirect URLs.
@@ -120,7 +125,7 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
                     direct_url = mediafire_direct_url(output)
                     if direct_url:
                         print('::notice::Resolved the MediaFire file page to its current direct download link; the signed URL is not logged.')
-                        metadata = curl_fetch(direct_url, output, cookies)
+                        metadata = curl_fetch(direct_url, output, cookies, referer=url)
                         report['attempts'].append(metadata)
                         metadata['kind'] = kind(output) if output.is_file() else 'missing'
                 if metadata['kind'] in ('zip', 'rar'):
