@@ -32,7 +32,7 @@ class WorkflowGuardTests(unittest.TestCase):
         text = (ROOT / '.github/workflows/build-apk.yml').read_text()
         self.assertNotIn('game-ci/unity-builder', text)
         self.assertEqual(set(re.findall(r'secrets\.([A-Z_]+)', text)),
-                         {'UNITY_USERNAME', 'UNITY_PASSWORD', 'RAVENFIELD_ARCHIVE_URL'})
+                         {'UNITY_USERNAME', 'UNITY_PASSWORD', 'UNITY_LICENSE', 'RAVENFIELD_ARCHIVE_URL'})
         self.assertEqual(text.count('run: bash scripts/build_android.sh'), 2)
         self.assertEqual(text.count('UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}'), 3)
         self.assertIn('run: bash scripts/build_android.sh logs/unity-first.log', text)
@@ -67,6 +67,14 @@ class WorkflowGuardTests(unittest.TestCase):
 
 
 class LicensePreflightTests(unittest.TestCase):
+    def test_username_password_or_license_file_satisfies_preflight(self):
+        license_file = subprocess.run(['bash', str(ROOT / 'scripts/check_unity_license.sh')],
+                                      env={'PATH': os.environ.get('PATH', '/usr/bin:/bin'),
+                                           'UNITY_LICENSE': '<synthetic-license-data>'},
+                                      text=True, capture_output=True)
+        self.assertEqual(license_file.returncode, 0)
+        self.assertNotIn('<synthetic-license-data>', license_file.stdout + license_file.stderr)
+
     def test_only_username_and_password_required_without_logging_secrets(self):
         configured = {'UNITY_USERNAME': 'synthetic-user@example.invalid',
                       'UNITY_PASSWORD': 'synthetic-password-do-not-log'}

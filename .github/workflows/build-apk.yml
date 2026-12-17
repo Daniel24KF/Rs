@@ -45,6 +45,7 @@ jobs:
           MINIMUM_RAM_GIB: ${{ inputs.minimum_ram_gib }}
           UNITY_USERNAME: ${{ secrets.UNITY_USERNAME }}
           UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         run: |
           set -euo pipefail
           if [[ "$GITHUB_REPOSITORY" != 'Daniel24KF/Rs' ]]; then
@@ -106,6 +107,8 @@ jobs:
       - name: Activate Unity Personal (returned by the action post step)
         id: unity_license
         uses: buildalon/activate-unity-license@v3
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
         with:
           license: personal
           username: ${{ secrets.UNITY_USERNAME }}

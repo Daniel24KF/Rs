@@ -89,15 +89,17 @@ Each attempt records only safe metadata (HTTP status, content type, byte count a
 
 ## Unity Personal activation on the host
 
-Set only these repository Actions secrets in **`Daniel24KF/Rs`**:
+Choose one Unity Personal activation method in repository Actions secrets for **`Daniel24KF/Rs`**:
 
-- **`UNITY_USERNAME`**: the email address for your Unity ID.
-- **`UNITY_PASSWORD`**: the password for that Unity ID.
+- **Account sign-in:** `UNITY_USERNAME` (Unity ID email) and `UNITY_PASSWORD`.
+- **License file:** `UNITY_LICENSE` containing the valid `Unity_lic.ulf` text or base64 value. Buildalon's activation action reads this environment variable and tries the license file before falling back to account sign-in. The preflight accepts the license file instead of username/password and never prints the secret contents.
 
-The preflight checks only these two values for presence, without printing their contents. The activation action receives them directly as inputs (they are not passed into the game build command):
+Do not paste credentials or license contents into chat or commit them. A license file must be valid for the runner/editor; an invalid or machine-bound `.ulf` can still fail activation. The previous run's `Invalid Credential` result means the username/password path failed; it does not test the license-file path.
 
 ```yaml
 - uses: buildalon/activate-unity-license@v3
+  env:
+    UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
   with:
     license: personal
     username: ${{ secrets.UNITY_USERNAME }}
@@ -107,7 +109,7 @@ The preflight checks only these two values for presence, without printing their 
 
 Unity is installed on the same host with `buildalon/unity-setup@v3`, `unity-version: '2020.3.49f1'`, `build-targets: Android`, and the Android SDK/NDK/OpenJDK modules. The setup action exports the Editor executable and exposes `unity-editor-path`; the workflow passes that output as `UNITY_EDITOR_PATH` to both build attempts. Ubuntu GTK/ALSA library names are selected with a `t64` fallback for newer runners.
 
-No pre-generated license-file secret, licensing server, or serial is required by this workflow. Buildalon's Personal activation path still depends on Unity account eligibility, accepted terms, available seats, service/network availability, and compatibility with this Editor version. Configuration checks and mocked tests do not prove activation will succeed for an account. Do not paste credentials into chat or commit them.
+If using account sign-in, Personal activation depends on Unity account eligibility, accepted terms, available seats, service/network availability, and compatibility with this Editor version. The `UNITY_LICENSE` option can avoid the sign-in step when its ULF is valid for this runner. Configuration checks do not prove activation will succeed.
 
 The activation action provides its own post hook, which runs after the job's normal steps even when a later build step fails. Explicit `return-license: always` requests license return for Personal rather than the action's automatic shared-runner behavior. Return is best-effort: runner loss or an external licensing-service failure can still require seat cleanup in the Unity account. No second activation or competing manual return command is added.
 

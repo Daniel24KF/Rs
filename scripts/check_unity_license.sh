@@ -2,11 +2,11 @@
 # Configuration check only; activation is performed by Buildalon on the host.
 # Never print secret values or claim a license was acquired.
 set -euo pipefail
-if [[ -z "${UNITY_USERNAME:-}" ]]; then
-  echo '::error::Set UNITY_USERNAME in repository Actions secrets to your Unity account email.'
-  exit 1
+if [[ -n "${UNITY_LICENSE:-}" ]]; then
+  echo '::notice::A Unity license-file secret is configured; activation will use it first.'
+  exit 0
 fi
-if [[ -z "${UNITY_PASSWORD:-}" ]]; then
-  echo '::error::Set UNITY_PASSWORD in repository Actions secrets.'
+if [[ -z "${UNITY_USERNAME:-}" || -z "${UNITY_PASSWORD:-}" ]]; then
+  echo '::error::Set UNITY_LICENSE (a valid Unity .ulf license file) or both UNITY_USERNAME and UNITY_PASSWORD in repository Actions secrets.'
   exit 1
 fi
