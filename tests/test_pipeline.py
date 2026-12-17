@@ -195,9 +195,10 @@ class PatcherTests(unittest.TestCase):
 
 
 class CompilerFixTests(unittest.TestCase):
-    def test_public_diagnostics_strip_source_paths(self):
+    def test_public_diagnostics_include_only_source_basename_and_line(self):
         lines = ["Assets/private/Game.cs(9,4): error CS0246: The type or namespace name 'Thing' could not be found [Assets/private/Game.csproj]"]
-        self.assertEqual(public_diagnostics(lines), ["CS0246: The type or namespace name 'Thing' could not be found"])
+        self.assertEqual(public_diagnostics(lines), ["Game.cs:9: CS0246: The type or namespace name 'Thing' could not be found"])
+        self.assertNotIn('Assets/private', public_diagnostics(lines)[0])
 
     def test_known_static_ambiguity_only(self):
         with tempfile.TemporaryDirectory() as tmp:

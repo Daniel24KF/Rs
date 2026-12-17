@@ -49,12 +49,13 @@ def public_diagnostics(lines):
     """Return concise path-free compiler messages for GitHub annotations."""
     result = []
     for line in lines:
-        match = re.search(r'error (CS\d+): (.*)', line)
+        match = re.search(r'(?:(?:Assets/)?([^/\\\s]+\.cs)\((\d+),\d+\):\s*)?error (CS\d+): (.*)', line)
         if not match:
             continue
-        message = match.group(2).split(' [', 1)[0].strip()
+        location = f'{match.group(1)}:{match.group(2)}: ' if match.group(1) else ''
+        message = match.group(4).split(' [', 1)[0].strip()
         message = message.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')[:500]
-        result.append(f'{match.group(1)}: {message}')
+        result.append(f'{location}{match.group(3)}: {message}')
     return result
 
 
