@@ -13,7 +13,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
-from download_archive import ArchiveDownloadError, curl_fetch, download, main
+from download_archive import ArchiveDownloadError, curl_fetch, download, drive_confirmation_url, main
 
 URL = 'https://filebin.net/fixture/Ravenfield.zip'
 WARNING = b'<!doctype html><html><h1>Heads up!</h1><a>Proceed to download</a></html>'
@@ -82,6 +82,49 @@ class ArchiveDownloadTests(unittest.TestCase):
             self.assertEqual([item['kind'] for item in report['attempts']], ['html', 'rar'])
             self.assertNotIn('signed/game.rar', (root / 'report.json').read_text())
             validate.assert_called_once()
+
+    def test_drive_large_file_confirmation_form_is_followed_once_without_logging_token(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = 'https://drive.google.com/uc?export=download&id=fixture-id'
+            page_body = (b'<!doctype html><html><body><form id="download-form" action="https://drive.usercontent.google.com/download">'
+                         b'<input type="hidden" name="id" value="fixture-id">'
+                         b'<input type="hidden" name="export" value="download">'
+                         b'<input type="hidden" name="confirm" value="private-confirm-token">'
+                         b'<input type="hidden" name="uuid" value="private-uuid"></form></body></html>')
+            bodies = iter((page_body, zip_bytes()))
+
+            def fetch(url, output, cookies, referer=''):
+                body = next(bodies)
+                if body == zip_bytes():
+                    self.assertIn('confirm=private-confirm-token', url)
+                    self.assertEqual(referer, source)
+                output.write_bytes(body)
+                return {'curl_exit': 0, 'http_status': 200,
+                        'content_type': 'text/html' if body == page_body else 'application/zip',
+                        'bytes_received': len(body)}
+
+            with patch('download_archive.curl_fetch', side_effect=fetch) as request, patch('download_archive.validate'):
+                report = download(source, output=root / 'archive.zip', report_path=root / 'report.json')
+            self.assertTrue(report['validated'])
+            self.assertEqual(request.call_count, 2)
+            self.assertNotIn('private-confirm-token', (root / 'report.json').read_text())
+            self.assertNotIn('private-uuid', (root / 'report.json').read_text())
+
+    def test_drive_confirmation_form_must_match_file_and_google_hosts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            page = Path(tmp) / 'page.html'
+            source = 'https://drive.google.com/uc?export=download&id=fixture-id'
+            page.write_text('<form id="download-form" action="https://evil.example/download">'
+                            '<input type="hidden" name="id" value="fixture-id">'
+                            '<input type="hidden" name="export" value="download">'
+                            '<input type="hidden" name="confirm" value="token"></form>')
+            self.assertEqual(drive_confirmation_url(page, source), '')
+            page.write_text('<form id="download-form" action="https://drive.google.com/download">'
+                            '<input type="hidden" name="id" value="different-id">'
+                            '<input type="hidden" name="export" value="download">'
+                            '<input type="hidden" name="confirm" value="token"></form>')
+            self.assertEqual(drive_confirmation_url(page, source), '')
 
     def test_rar_signature_is_recognized_and_validated(self):
         with tempfile.TemporaryDirectory() as tmp:

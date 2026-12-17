@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import tempfile
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urljoin, urlsplit
 import zipfile
 
 from validate_archive import validate
@@ -53,6 +53,48 @@ def kind(path):
     if sample.startswith(b'Rar!\x1a\x07\x00') or sample.startswith(b'Rar!\x1a\x07\x01\x00'):
         return 'rar'
     return 'non-archive'
+
+
+class DriveConfirmationParser(HTMLParser):
+    """Extract only Google Drive's hidden download-confirmation form fields."""
+    def __init__(self):
+        super().__init__()
+        self.action = ''
+        self.fields = {}
+        self.in_download_form = False
+
+    def handle_starttag(self, tag, attrs):
+        attrs = dict(attrs)
+        if tag.lower() == 'form' and attrs.get('id') == 'download-form':
+            self.action = attrs.get('action', '')
+            self.in_download_form = True
+        elif tag.lower() == 'input' and self.in_download_form and attrs.get('type', '').lower() == 'hidden':
+            name = attrs.get('name', '')
+            if name in ('id', 'export', 'confirm', 'uuid'):
+                self.fields[name] = attrs.get('value', '')
+
+    def handle_endtag(self, tag):
+        if tag.lower() == 'form':
+            self.in_download_form = False
+
+
+def drive_confirmation_url(page, original_url):
+    parser = DriveConfirmationParser()
+    parser.feed(page.read_text(errors='replace'))
+    initial = urlsplit(original_url)
+    initial_query = dict(parse_qsl(initial.query, keep_blank_values=True))
+    expected_id = initial_query.get('id', '')
+    if not expected_id or parser.fields.get('id') != expected_id:
+        return ''
+    if parser.fields.get('export') != 'download' or not parser.fields.get('confirm'):
+        return ''
+    target = urljoin(original_url, parser.action)
+    parsed_target = urlsplit(target)
+    if parsed_target.scheme != 'https' or parsed_target.hostname not in ('drive.google.com', 'drive.usercontent.google.com'):
+        return ''
+    query = dict(parse_qsl(parsed_target.query, keep_blank_values=True))
+    query.update(parser.fields)
+    return parsed_target._replace(query=urlencode(query)).geturl()
 
 
 class MediaFireButtonParser(HTMLParser):
@@ -132,6 +174,15 @@ def download(url, expected_sha256='', output=Path('work/Ravenfield.zip'), report
                     if direct_url:
                         print('::notice::Resolved the MediaFire file page to its current direct download link; the signed URL is not logged.')
                         metadata = curl_fetch(direct_url, output, cookies, referer=request_url)
+                        report['attempts'].append(metadata)
+                        metadata['kind'] = kind(output) if output.is_file() else 'missing'
+                if metadata['kind'] in ('zip', 'rar'):
+                    break
+                if attempt == 0 and parsed.hostname.lower() in ('drive.google.com', 'drive.usercontent.google.com') and metadata['kind'] == 'html':
+                    confirmation_url = drive_confirmation_url(output, request_url)
+                    if confirmation_url:
+                        print('::notice::Google Drive returned a large-file confirmation page; retrying its validated confirmation form without logging its token.')
+                        metadata = curl_fetch(confirmation_url, output, cookies, referer=request_url)
                         report['attempts'].append(metadata)
                         metadata['kind'] = kind(output) if output.is_file() else 'missing'
                 if metadata['kind'] in ('zip', 'rar'):
