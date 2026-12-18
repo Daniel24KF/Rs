@@ -45,6 +45,39 @@ def fix(project, logs):
             'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors require manual porting.'}
 
 
+def compiler_contexts(project, lines):
+    """Classify failing event expressions without emitting any source text."""
+    project = Path(project).resolve()
+    contexts = []
+    for line in lines:
+        match = re.search(r'Assets/(.*?\.cs)\((\d+),(\d+)\): error CS0079: The event [\'\"](?:[^\'\"]*?\.)?(\w+)[\'\"]', line)
+        if not match:
+            continue
+        relative, line_number, column, member = match.groups()
+        source = (project / 'Assets' / relative).resolve()
+        if not source.is_relative_to(project) or not source.is_file():
+            continue
+        lines_in_source = source.read_text(errors='replace').splitlines()
+        number = int(line_number)
+        if number < 1 or number > len(lines_in_source):
+            continue
+        code = code_mask(lines_in_source[number - 1])
+        position = min(max(int(column) - 1, 0), len(code))
+        start = max(0, position - len(member))
+        end = min(len(code), position + len(member) + 40)
+        expression = code[start:end]
+        if re.search(r'\b' + re.escape(member) + r'\s*(?:\?\.)?\s*(?:Invoke\s*\()?\s*\(', expression):
+            kind = 'invoke'
+        elif re.search(r'\b' + re.escape(member) + r'\s*(?:!=|==)\s*null', expression):
+            kind = 'null-check'
+        elif re.search(r'\b' + re.escape(member) + r'\s*(?:\+=|-=)', expression):
+            kind = 'subscribe'
+        else:
+            kind = 'other-access'
+        contexts.append(f'{source.name}:{number}: event {member} expression={kind}')
+    return sorted(set(contexts))
+
+
 def public_diagnostics(lines):
     """Return concise path-free compiler messages for GitHub annotations."""
     result = []
@@ -67,6 +100,9 @@ def main():
     report = fix(args.project, args.logs)
     Path(args.logs).mkdir(exist_ok=True, parents=True)
     Path(args.logs, 'compiler-report.json').write_text(json.dumps(report, indent=2) + '\n')
+    contexts = compiler_contexts(args.project, report['compiler_errors'])
+    for context in contexts[:20]:
+        print(f'::notice title=Compiler event context::{context}')
     summaries = public_diagnostics(report['compiler_errors'])
     if summaries:
         print(f'::notice::Unity reported {len(summaries)} compiler error(s); concise diagnostics follow.')

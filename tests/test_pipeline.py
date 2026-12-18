@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from patch_project import code_mask, patch, rewrite_calls, rewrite_mod_calls
 from patch_recovered_sources import patch as patch_recovered_sources
-from fix_compiler_errors import fix, public_diagnostics
+from fix_compiler_errors import compiler_contexts, fix, public_diagnostics
 from validate_archive import validate
 
 
@@ -210,8 +210,35 @@ class RecoveredSourcePatchTests(unittest.TestCase):
             self.assertIn('Other.get_transform()', result)
             self.assertEqual(patch_recovered_sources(tmp), [])
 
+    def test_disables_conflicting_unsafe_source_only_when_official_dll_is_present(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            assets = Path(tmp) / 'Assets'
+            unsafe = assets / 'Plugins/Unsafe.cs'
+            unsafe.parent.mkdir(parents=True)
+            original = 'namespace System.Runtime.CompilerServices { public static class Unsafe {} }'
+            unsafe.write_text(original)
+            self.assertEqual(patch_recovered_sources(tmp), [])
+            dll = assets / 'Plugins/RFMobileDependencies/System.Runtime.CompilerServices.Unsafe.dll'
+            dll.parent.mkdir(parents=True)
+            dll.write_bytes(b'official assembly placeholder')
+            self.assertEqual(patch_recovered_sources(tmp), ['Unsafe.cs'])
+            content = unsafe.read_text()
+            self.assertIn('#if false', content)
+            self.assertIn(original, content)
+            self.assertEqual(patch_recovered_sources(tmp), [])
+
 
 class CompilerFixTests(unittest.TestCase):
+    def test_event_context_reports_operation_type_without_source_text(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'Assets/ZipFile.cs'
+            source.parent.mkdir(parents=True)
+            source.write_text('class ZipFile { void Raise() { SaveProgress(this, args); } }\\n')
+            errors = ["Assets/ZipFile.cs(1,39): error CS0079: The event 'ZipFile.SaveProgress' can only appear on the left hand side of += or -="]
+            contexts = compiler_contexts(tmp, errors)
+            self.assertEqual(contexts, ['ZipFile.cs:1: event SaveProgress expression=invoke'])
+            self.assertNotIn('Raise()', '\\n'.join(contexts))
+
     def test_public_diagnostics_include_only_source_basename_and_line(self):
         lines = ["Assets/private/Game.cs(9,4): error CS0246: The type or namespace name 'Thing' could not be found [Assets/private/Game.csproj]"]
         self.assertEqual(public_diagnostics(lines), ["Game.cs:9: CS0246: The type or namespace name 'Thing' could not be found"])

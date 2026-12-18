@@ -11,7 +11,17 @@ from pathlib import Path
 def patch(project):
     project = Path(project).resolve()
     changed = []
-    for path in (project / 'Assets').rglob('TMP_InputField.cs'):
+    assets = project / 'Assets'
+    official_unsafe = any(assets.rglob('System.Runtime.CompilerServices.Unsafe.dll'))
+    if official_unsafe:
+        for path in assets.rglob('Unsafe.cs'):
+            text = path.read_text(encoding='utf-8-sig')
+            if ('namespace System.Runtime.CompilerServices' in text
+                    and re.search(r'\bclass\s+Unsafe\b', text)
+                    and not text.startswith('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n')):
+                path.write_text('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n#if false\n' + text + '\n#endif\n', encoding='utf-8')
+                changed.append(path.name)
+    for path in assets.rglob('TMP_InputField.cs'):
         text = path.read_text(encoding='utf-8-sig')
         mask = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                       lambda match: re.sub(r'[^\n]', ' ', match.group()), text)

@@ -158,10 +158,10 @@ jobs:
           df -h .
       - name: Apply original mobile interoperability patches
         run: python3 scripts/patch_project.py
-      - name: Patch recovered C# explicit-interface accessor compatibility
-        run: python3 scripts/patch_recovered_sources.py
       - name: Restore pinned official Unsafe runtime dependency
         run: python3 scripts/restore_dependencies.py
+      - name: Patch recovered C# explicit-interface accessor compatibility
+        run: python3 scripts/patch_recovered_sources.py
       - name: Compile ARM64 IL2CPP APK on the host
         id: unity
         continue-on-error: true
