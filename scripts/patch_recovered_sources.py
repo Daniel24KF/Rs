@@ -22,11 +22,21 @@ def patch(project):
                 changed.append(path.name)
     for path in assets.rglob('*.cs'):
         text = path.read_text(encoding='utf-8-sig')
+        if text.startswith('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n'):
+            continue
         mask = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                       lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
+        if (official_unsafe and re.search(r'(?<![\w.])Unsafe\s*\.', mask)
+                and not re.search(r'^\s*using\s+System\.Runtime\.CompilerServices\s*;', mask, re.M)):
+            namespace = re.search(r'^\s*namespace\s+', mask, re.M)
+            position = namespace.start() if namespace else 0
+            text = text[:position] + 'using System.Runtime.CompilerServices;\n' + text[position:]
+            mask = mask[:position] + 'using System.Runtime.CompilerServices;\n' + mask[position:]
+            path.write_text(text, encoding='utf-8')
+            changed.append(path.name)
         if not re.search(r'\b(?:partial\s+)?class\s+ZipFile\b', mask):
             continue
-        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError)\s*)(?P<term>[;{])', mask))
+        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError|ReadProgress|ExtractProgress)\s*)(?P<term>[;{])', mask))
         for match in reversed(declarations):
             start = match.start()
             if match.group('term') == ';':

@@ -210,15 +210,27 @@ class RecoveredSourcePatchTests(unittest.TestCase):
             self.assertIn('Other.get_transform()', result)
             self.assertEqual(patch_recovered_sources(tmp), [])
 
+    def test_adds_unsafe_namespace_for_official_dependency_calls(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'Assets/SharedStatic.cs'
+            source.parent.mkdir(parents=True)
+            dll = source.parent / 'System.Runtime.CompilerServices.Unsafe.dll'
+            dll.write_bytes(b'official assembly placeholder')
+            source.write_text('using System;\nnamespace Unity.Burst { class SharedStatic { void M() { Unsafe.As<int>(x); } } }')
+            self.assertIn('SharedStatic.cs', patch_recovered_sources(tmp))
+            self.assertIn('using System.Runtime.CompilerServices;\nnamespace Unity.Burst', source.read_text())
+
     def test_rewrites_only_named_zip_events_to_delegate_fields(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'Assets/ZipFile.cs'
             source.parent.mkdir(parents=True)
-            source.write_text('class ZipFile { public event System.EventHandler SaveProgress; public event System.EventHandler ZipError { add { _ZipError += value; } remove { _ZipError -= value; } } public event System.EventHandler Other; }\\n')
+            source.write_text('class ZipFile { public event System.EventHandler SaveProgress; public event System.EventHandler ZipError { add { _ZipError += value; } remove { _ZipError -= value; } } public event System.EventHandler ReadProgress; public event System.EventHandler ExtractProgress; public event System.EventHandler Other; }\\n')
             self.assertEqual(patch_recovered_sources(tmp), ['ZipFile.cs'])
             result = source.read_text()
             self.assertRegex(result, r'public\s+System\.EventHandler SaveProgress;')
             self.assertRegex(result, r'public\s+System\.EventHandler ZipError;')
+            self.assertRegex(result, r'public\s+System\.EventHandler ReadProgress;')
+            self.assertRegex(result, r'public\s+System\.EventHandler ExtractProgress;')
             self.assertIn('public event System.EventHandler Other;', result)
             self.assertEqual(patch_recovered_sources(tmp), [])
 
