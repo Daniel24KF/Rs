@@ -66,10 +66,10 @@ def compiler_contexts(project, lines):
             code = code_mask(source_lines[number - 1])
             position = min(max(int(column) - 1, 0), len(code))
             window = code[max(0, position - 45):min(len(code), position + 45)]
-            keywords = {'new', 'return', 'if', 'else', 'throw', 'out', 'ref', 'in', 'var', 'is', 'as', 'true', 'false', 'null', 'await', 'checked', 'unchecked'}
+            keywords = {'new', 'return', 'if', 'else', 'throw', 'out', 'ref', 'in', 'var', 'is', 'as', 'true', 'false', 'null', 'await', 'checked', 'unchecked', 'Vector2', 'Vector3', 'Int2', 'Int3', 'Transform', 'Pathfinding', 'UnityEngine', 'x', 'y', 'z'}
             shape = re.sub(r'[A-Za-z_][A-Za-z_0-9]*', lambda token: token.group() if token.group() in keywords else 'ID', window)
             shape = re.sub(r'\d+(?:\.\d+)?', 'N', shape)
-            contexts.append(f'{source.name}:{number}: conversion expression shape={" ".join(shape.split())[:160]}')
+            contexts.append(f'{source.name}:{number}:{column}: conversion expression shape={" ".join(shape.split())[:160]}')
             continue
         relative, line_number, column, member = match.groups()
         source = (project / 'Assets' / relative).resolve()
