@@ -142,8 +142,18 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--project', default='unity_project')
     parser.add_argument('--logs', default='logs')
+    parser.add_argument('--report-only', action='store_true', help='Summarize compiler errors without modifying sources')
     args = parser.parse_args()
-    report = fix(args.project, args.logs)
+    if args.report_only:
+        diagnostics = []
+        for log in Path(args.logs).rglob('*'):
+            if log.is_file() and log.suffix.lower() in ('.log', '.txt'):
+                diagnostics.extend(line[:3000] for line in log.read_text(errors='replace').splitlines()
+                                   if re.search(r'\berror (?:CS\d+|:)', line))
+        report = {'changed': [], 'compiler_errors': diagnostics,
+                  'note': 'Report-only mode; no source files modified.'}
+    else:
+        report = fix(args.project, args.logs)
     Path(args.logs).mkdir(exist_ok=True, parents=True)
     Path(args.logs, 'compiler-report.json').write_text(json.dumps(report, indent=2) + '\n')
     contexts = compiler_contexts(args.project, report['compiler_errors'])
