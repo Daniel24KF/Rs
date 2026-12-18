@@ -66,10 +66,45 @@ def fix(project, logs):
             target_index = min(range(len(casts)), key=lambda index: abs(casts[index].start() - (column - 1)))
             if abs(casts[target_index].start() - (column - 1)) <= 120:
                 selected.add(target_index)
-        for index in sorted(selected, reverse=True):
-            insertion = casts[index].end()
-            line = line[:insertion] + '(UnityEngine.Vector3)' + line[insertion:]
-        if selected:
+        replacements = []
+        for index in selected:
+            cast = casts[index]
+            operand_start = cast.end()
+            while operand_start < len(mask) and mask[operand_start].isspace():
+                operand_start += 1
+            operand_end = operand_start
+            parens = brackets = braces = 0
+            while operand_end < len(mask):
+                char = mask[operand_end]
+                if char == '(':
+                    parens += 1
+                elif char == ')':
+                    if parens == brackets == braces == 0:
+                        break
+                    parens -= 1
+                elif char == '[':
+                    brackets += 1
+                elif char == ']':
+                    if brackets == 0:
+                        break
+                    brackets -= 1
+                elif char == '{':
+                    braces += 1
+                elif char == '}':
+                    if braces == 0:
+                        break
+                    braces -= 1
+                elif char in ',;?:' and parens == brackets == braces == 0:
+                    break
+                operand_end += 1
+            operand = line[operand_start:operand_end].strip()
+            if not operand:
+                continue
+            replacements.append((cast.start(), operand_end,
+                                 f'new Pathfinding.Int3((UnityEngine.Vector3)({operand}))'))
+        for start, end, replacement in sorted(replacements, reverse=True):
+            line = line[:start] + replacement + line[end:]
+        if replacements:
             lines[line_number - 1] = line
             file.write_text(''.join(lines))
             changed.append(f'{relative}:{line_number}')

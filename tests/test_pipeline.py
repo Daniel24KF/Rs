@@ -292,7 +292,7 @@ class CompilerFixTests(unittest.TestCase):
             (logs / 'unity.log').write_text("Assets/TileHandler.cs(1,44): error CS0030: Cannot convert type 'UnityEngine.Vector2' to 'Pathfinding.Int3'\\n" * 2)
             result = fix(root, logs)
             self.assertEqual(result['changed'], ['Assets/TileHandler.cs:1'])
-            self.assertIn('(Pathfinding.Int3)(UnityEngine.Vector3) vector', source.read_text())
+            self.assertIn('new Pathfinding.Int3((UnityEngine.Vector3)(vector))', source.read_text())
 
     def test_known_static_ambiguity_only(self):
         with tempfile.TemporaryDirectory() as tmp:
