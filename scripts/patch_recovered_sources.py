@@ -36,7 +36,7 @@ def patch(project):
             changed.append(path.name)
         if not re.search(r'\b(?:partial\s+)?class\s+ZipFile\b', mask):
             continue
-        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError|ReadProgress|ExtractProgress)\s*)(?P<term>[;{])', mask))
+        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError|ReadProgress|ExtractProgress|AddProgress)\s*)(?P<term>[;{])', mask))
         for match in reversed(declarations):
             start = match.start()
             if match.group('term') == ';':
