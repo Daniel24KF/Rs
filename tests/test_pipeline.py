@@ -281,18 +281,20 @@ class CompilerFixTests(unittest.TestCase):
         self.assertEqual(public_diagnostics(lines), ["Game.cs:9: CS0246: The type or namespace name 'Thing' could not be found"])
         self.assertNotIn('Assets/private', public_diagnostics(lines)[0])
 
-    def test_fixes_only_reported_vector2_to_pathfinding_int3_cast(self):
+    def test_vector2_to_int3_error_is_diagnostic_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             (root / 'Assets').mkdir()
             logs = root / 'logs'
             logs.mkdir()
             source = root / 'Assets/TileHandler.cs'
-            source.write_text('class TileHandler { void M() { target = (Pathfinding.Int3) vector; } }\\n')
-            (logs / 'unity.log').write_text("Assets/TileHandler.cs(1,44): error CS0030: Cannot convert type 'UnityEngine.Vector2' to 'Pathfinding.Int3'\\n" * 2)
+            original = 'class TileHandler { void M() { target = (Pathfinding.Int3) vector; } }\n'
+            source.write_text(original)
+            (logs / 'unity.log').write_text("Assets/TileHandler.cs(1,44): error CS0030: Cannot convert type 'UnityEngine.Vector2' to 'Pathfinding.Int3'\n")
             result = fix(root, logs)
-            self.assertEqual(result['changed'], ['Assets/TileHandler.cs:1'])
-            self.assertIn('new Pathfinding.Int3((UnityEngine.Vector3)(vector))', source.read_text())
+            self.assertEqual(result['changed'], [])
+            self.assertEqual(source.read_text(), original)
+            self.assertEqual(len(result['compiler_errors']), 1)
 
     def test_known_static_ambiguity_only(self):
         with tempfile.TemporaryDirectory() as tmp:

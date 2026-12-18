@@ -14,7 +14,6 @@ def fix(project, logs):
     diagnostics = []
     changed = []
     candidates = set()
-    vector2_int3 = set()
     for log in Path(logs).rglob('*'):
         if not log.is_file() or log.suffix.lower() not in ('.log', '.txt'):
             continue
@@ -24,9 +23,7 @@ def fix(project, logs):
             match = re.search(r'(Assets/.*?\.cs)\((\d+),\d+\): error CS0104:', line)
             if match and 'UnityEngine.Object' in line and ('System.Object' in line or "'object'" in line):
                 candidates.add((match[1], int(match[2])))
-            match = re.search(r'(Assets/.*?\.cs)\((\d+),(\d+)\): error CS0030: Cannot convert type [\'\"]UnityEngine\.Vector2[\'\"] to [\'\"]Pathfinding\.Int3[\'\"]', line)
-            if match:
-                vector2_int3.add((match[1], int(match[2]), int(match[3])))
+
     for relative, line_number in sorted(candidates):
         file = (project / relative).resolve()
         if not file.is_relative_to(project) or not file.is_file():
@@ -45,71 +42,8 @@ def fix(project, logs):
         if matches:
             file.write_text(text)
             changed.append(f'{relative}:{line_number}')
-    by_line = {}
-    for relative, line_number, column in vector2_int3:
-        by_line.setdefault((relative, line_number), set()).add(column)
-    for (relative, line_number), columns in sorted(by_line.items()):
-        file = (project / relative).resolve()
-        if not file.is_relative_to(project) or not file.is_file():
-            continue
-        text = file.read_text()
-        lines = text.splitlines(keepends=True)
-        if line_number < 1 or line_number > len(lines):
-            continue
-        line = lines[line_number - 1]
-        mask = code_mask(line)
-        casts = list(re.finditer(r'\(\s*(?:(?:global::)?Pathfinding\s*\.\s*)?Int3\s*\)', mask))
-        if not casts:
-            continue
-        selected = set()
-        for column in columns:
-            target_index = min(range(len(casts)), key=lambda index: abs(casts[index].start() - (column - 1)))
-            if abs(casts[target_index].start() - (column - 1)) <= 120:
-                selected.add(target_index)
-        replacements = []
-        for index in selected:
-            cast = casts[index]
-            operand_start = cast.end()
-            while operand_start < len(mask) and mask[operand_start].isspace():
-                operand_start += 1
-            operand_end = operand_start
-            parens = brackets = braces = 0
-            while operand_end < len(mask):
-                char = mask[operand_end]
-                if char == '(':
-                    parens += 1
-                elif char == ')':
-                    if parens == brackets == braces == 0:
-                        break
-                    parens -= 1
-                elif char == '[':
-                    brackets += 1
-                elif char == ']':
-                    if brackets == 0:
-                        break
-                    brackets -= 1
-                elif char == '{':
-                    braces += 1
-                elif char == '}':
-                    if braces == 0:
-                        break
-                    braces -= 1
-                elif char in ',;?:' and parens == brackets == braces == 0:
-                    break
-                operand_end += 1
-            operand = line[operand_start:operand_end].strip()
-            if not operand:
-                continue
-            replacements.append((cast.start(), operand_end,
-                                 f'new Pathfinding.Int3((UnityEngine.Vector3)({operand}))'))
-        for start, end, replacement in sorted(replacements, reverse=True):
-            line = line[:start] + replacement + line[end:]
-        if replacements:
-            lines[line_number - 1] = line
-            file.write_text(''.join(lines))
-            changed.append(f'{relative}:{line_number}')
     return {'changed': sorted(set(changed)), 'compiler_errors': diagnostics,
-            'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors require manual porting.'}
+            'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors are diagnostic-only.'}
 
 
 def compiler_contexts(project, lines):
