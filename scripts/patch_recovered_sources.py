@@ -26,10 +26,26 @@ def patch(project):
                       lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
         if not re.search(r'\b(?:partial\s+)?class\s+ZipFile\b', mask):
             continue
-        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError)\s*;)', mask))
+        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError)\s*)(?P<term>[;{])', mask))
         for match in reversed(declarations):
             start = match.start()
-            text = text[:start] + text[start + len('event'):]
+            if match.group('term') == ';':
+                end = match.end()
+                replacement = match.group('decl').strip() + ';'
+            else:
+                open_brace = match.end() - 1
+                depth = 1
+                end = open_brace + 1
+                while end < len(mask) and depth:
+                    if mask[end] == '{':
+                        depth += 1
+                    elif mask[end] == '}':
+                        depth -= 1
+                    end += 1
+                if depth:
+                    continue
+                replacement = match.group('decl').strip() + ';'
+            text = text[:start] + replacement + text[end:]
         if declarations:
             path.write_text(text, encoding='utf-8')
             changed.append(path.name)

@@ -214,7 +214,7 @@ class RecoveredSourcePatchTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'Assets/ZipFile.cs'
             source.parent.mkdir(parents=True)
-            source.write_text('class ZipFile { public event System.EventHandler SaveProgress; public event System.EventHandler ZipError; public event System.EventHandler Other; }\\n')
+            source.write_text('class ZipFile { public event System.EventHandler SaveProgress; public event System.EventHandler ZipError { add { _ZipError += value; } remove { _ZipError -= value; } } public event System.EventHandler Other; }\\n')
             self.assertEqual(patch_recovered_sources(tmp), ['ZipFile.cs'])
             result = source.read_text()
             self.assertRegex(result, r'public\s+System\.EventHandler SaveProgress;')
