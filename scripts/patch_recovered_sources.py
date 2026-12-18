@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Apply narrow source-syntax compatibility fixes to AssetRipper's export.
+
+Only fixes known decompiler-shaped C# syntax, and changes a file only when the
+exact unsupported explicit accessor method is present.
+"""
+import re
+from pathlib import Path
+
+
+def patch(project):
+    project = Path(project).resolve()
+    changed = []
+    for path in (project / 'Assets').rglob('TMP_InputField.cs'):
+        text = path.read_text(encoding='utf-8-sig')
+        mask = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+                      lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
+        # C# explicit properties are represented by methods in some recovered
+        # source. Transform only the ICanvasElement accessor named in CS0683.
+        pattern = re.compile(
+            r'(?P<indent>^[ \t]*)(?P<type>(?:(?:global::)?UnityEngine\.)?Transform)'
+            r'(?P<gap>\s+)(?P<iface>(?:(?:global::)?UnityEngine\.)?UI\.ICanvasElement|ICanvasElement)'
+            r'\.get_transform\s*\(\s*\)\s*\{', re.M)
+        matches = list(pattern.finditer(mask))
+        if not matches:
+            continue
+        for match in reversed(matches):
+            open_brace = mask.find('{', match.start(), match.end())
+            depth = 1
+            end = open_brace + 1
+            while end < len(mask) and depth:
+                if mask[end] == '{':
+                    depth += 1
+                elif mask[end] == '}':
+                    depth -= 1
+                end += 1
+            if depth:
+                continue
+            original = text[match.start():end]
+            new_head = (match.group('indent') + match.group('type') + match.group('gap')
+                        + match.group('iface').replace('get ICanvasElement', 'ICanvasElement')
+                        + '.transform { get {')
+            replacement = new_head + text[open_brace + 1:end - 1] + '} }'
+            text = text[:match.start()] + replacement + text[end:]
+        if text != path.read_text(encoding='utf-8-sig'):
+            path.write_text(text, encoding='utf-8')
+            changed.append(path.name)
+    return changed
+
+
+if __name__ == '__main__':
+    files = patch('unity_project')
+    print(f"Applied explicit-interface property compatibility patch to {len(files)} source file(s).")

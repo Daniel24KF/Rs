@@ -13,6 +13,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'scripts'))
 from patch_project import code_mask, patch, rewrite_calls, rewrite_mod_calls
+from patch_recovered_sources import patch as patch_recovered_sources
 from fix_compiler_errors import fix, public_diagnostics
 from validate_archive import validate
 
@@ -192,6 +193,22 @@ class PatcherTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             with self.assertRaises(ValueError):
                 patch(Path(tmp), Path(tmp) / 'report.json')
+
+
+class RecoveredSourcePatchTests(unittest.TestCase):
+    def test_rewrites_only_decompiler_shaped_icavas_element_getter(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'Assets/TextMesh Pro/TMP_InputField.cs'
+            source.parent.mkdir(parents=True)
+            source.write_text('class TMP_InputField {\n'
+                              '  UnityEngine.Transform UnityEngine.UI.ICanvasElement.get_transform() { return transform; }\n'
+                              '  UnityEngine.Transform Other.get_transform() { return transform; }\n'
+                              '}\n')
+            self.assertEqual(patch_recovered_sources(tmp), ['TMP_InputField.cs'])
+            result = source.read_text()
+            self.assertIn('UnityEngine.UI.ICanvasElement.transform { get { return transform; } }', result)
+            self.assertIn('Other.get_transform()', result)
+            self.assertEqual(patch_recovered_sources(tmp), [])
 
 
 class CompilerFixTests(unittest.TestCase):
