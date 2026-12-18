@@ -61,11 +61,7 @@ def compiler_contexts(project, lines):
         number = int(line_number)
         if number < 1 or number > len(lines_in_source):
             continue
-        code = code_mask(lines_in_source[number - 1])
-        position = min(max(int(column) - 1, 0), len(code))
-        start = max(0, position - len(member))
-        end = min(len(code), position + len(member) + 40)
-        expression = code[start:end]
+        expression = code_mask(lines_in_source[number - 1])
         if re.search(r'\b' + re.escape(member) + r'\s*(?:\?\.)?\s*(?:Invoke\s*\()?\s*\(', expression):
             kind = 'invoke'
         elif re.search(r'\b' + re.escape(member) + r'\s*(?:!=|==)\s*null', expression):

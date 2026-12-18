@@ -16,11 +16,21 @@ def patch(project):
     if official_unsafe:
         for path in assets.rglob('Unsafe.cs'):
             text = path.read_text(encoding='utf-8-sig')
-            if ('namespace System.Runtime.CompilerServices' in text
-                    and re.search(r'\bclass\s+Unsafe\b', text)
+            if (re.search(r'\bclass\s+Unsafe\b', text)
                     and not text.startswith('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n')):
                 path.write_text('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n#if false\n' + text + '\n#endif\n', encoding='utf-8')
                 changed.append(path.name)
+    for path in assets.rglob('ZipFile.cs'):
+        text = path.read_text(encoding='utf-8-sig')
+        mask = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
+                      lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
+        declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError)\s*;)', mask))
+        for match in reversed(declarations):
+            start = match.start()
+            text = text[:start] + text[start + len('event'):]
+        if declarations:
+            path.write_text(text, encoding='utf-8')
+            changed.append(path.name)
     for path in assets.rglob('TMP_InputField.cs'):
         text = path.read_text(encoding='utf-8-sig')
         mask = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',

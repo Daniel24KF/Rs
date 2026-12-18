@@ -210,6 +210,18 @@ class RecoveredSourcePatchTests(unittest.TestCase):
             self.assertIn('Other.get_transform()', result)
             self.assertEqual(patch_recovered_sources(tmp), [])
 
+    def test_rewrites_only_named_zip_events_to_delegate_fields(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'Assets/ZipFile.cs'
+            source.parent.mkdir(parents=True)
+            source.write_text('class ZipFile { public event System.EventHandler SaveProgress; public event System.EventHandler ZipError; public event System.EventHandler Other; }\\n')
+            self.assertEqual(patch_recovered_sources(tmp), ['ZipFile.cs'])
+            result = source.read_text()
+            self.assertRegex(result, r'public\s+System\.EventHandler SaveProgress;')
+            self.assertRegex(result, r'public\s+System\.EventHandler ZipError;')
+            self.assertIn('public event System.EventHandler Other;', result)
+            self.assertEqual(patch_recovered_sources(tmp), [])
+
     def test_disables_conflicting_unsafe_source_only_when_official_dll_is_present(self):
         with tempfile.TemporaryDirectory() as tmp:
             assets = Path(tmp) / 'Assets'
