@@ -14,6 +14,7 @@ def fix(project, logs):
     diagnostics = []
     changed = []
     candidates = set()
+    vector2_int3 = set()
     for log in Path(logs).rglob('*'):
         if not log.is_file() or log.suffix.lower() not in ('.log', '.txt'):
             continue
@@ -23,6 +24,9 @@ def fix(project, logs):
             match = re.search(r'(Assets/.*?\.cs)\((\d+),\d+\): error CS0104:', line)
             if match and 'UnityEngine.Object' in line and ('System.Object' in line or "'object'" in line):
                 candidates.add((match[1], int(match[2])))
+            match = re.search(r'(Assets/.*?\.cs)\((\d+),(\d+)\): error CS0030: Cannot convert type [\'\"]UnityEngine\.Vector2[\'\"] to [\'\"]Pathfinding\.Int3[\'\"]', line)
+            if match:
+                vector2_int3.add((match[1], int(match[2]), int(match[3])))
 
     for relative, line_number in sorted(candidates):
         file = (project / relative).resolve()
@@ -42,6 +46,39 @@ def fix(project, logs):
         if matches:
             file.write_text(text)
             changed.append(f'{relative}:{line_number}')
+    # In the recovered A* TileHandler, the CS0030 diagnostic was isolated to
+    # the two inner `(Int3)identifier` casts inside `new Int3(...x, ...y)`.
+    # Replace only bare-identifier casts on the compiler-reported line; leave
+    # all other expressions untouched for manual diagnosis.
+    conversion_lines = {}
+    for relative, number, column in vector2_int3:
+        conversion_lines.setdefault((relative, number), set()).add(column)
+    for (relative, number), columns in sorted(conversion_lines.items()):
+        file = (project / relative).resolve()
+        if not file.is_relative_to(project) or not file.is_file():
+            continue
+        lines = file.read_text().splitlines(keepends=True)
+        if not 1 <= number <= len(lines):
+            continue
+        original = lines[number - 1]
+        mask = code_mask(original)
+        casts = list(re.finditer(r'\(\s*(?:(?:global::)?Pathfinding\s*\.\s*)?Int3\s*\)\s*([A-Za-z_]\w*)', mask))
+        selected = set()
+        for column in columns:
+            if casts:
+                index = min(range(len(casts)), key=lambda i: abs(casts[i].start() - (column - 1)))
+                if abs(casts[index].start() - (column - 1)) <= 80:
+                    selected.add(index)
+        line = original
+        for index in sorted(selected, reverse=True):
+            cast = casts[index]
+            operand = cast.group(1)
+            replacement = f'new Pathfinding.Int3((UnityEngine.Vector3){operand})'
+            line = line[:cast.start()] + replacement + line[cast.end():]
+        if selected:
+            lines[number - 1] = line
+            file.write_text(''.join(lines))
+            changed.append(f'{relative}:{number}')
     return {'changed': sorted(set(changed)), 'compiler_errors': diagnostics,
             'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors are diagnostic-only.'}
 
