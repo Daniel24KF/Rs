@@ -179,7 +179,7 @@ jobs:
           UNITY_EDITOR_PATH: ${{ steps.unity_setup.outputs.unity-editor-path }}
         run: bash scripts/build_android.sh logs/unity-retry.log
       - name: Summarize retry compiler diagnostics
-        if: steps.retry.outcome == 'failure'
+        if: always() && steps.retry.outcome == 'failure'
         run: python3 scripts/fix_compiler_errors.py --report-only
       - name: Verify build outcome and APK exists
         if: always() && !cancelled() && (steps.unity.outcome == 'success' || steps.unity.outcome == 'failure')
