@@ -52,6 +52,24 @@ def compiler_contexts(project, lines):
     for line in lines:
         match = re.search(r'Assets/(.*?\.cs)\((\d+),(\d+)\): error CS0079: The event [\'\"](?:[^\'\"]*?\.)?(\w+)[\'\"]', line)
         if not match:
+            conversion = re.search(r'Assets/(.*?\.cs)\((\d+),(\d+)\): error CS0030:', line)
+            if not conversion:
+                continue
+            relative, line_number, column = conversion.groups()
+            source = (project / 'Assets' / relative).resolve()
+            if not source.is_relative_to(project) or not source.is_file():
+                continue
+            source_lines = source.read_text(errors='replace').splitlines()
+            number = int(line_number)
+            if number < 1 or number > len(source_lines):
+                continue
+            code = code_mask(source_lines[number - 1])
+            position = min(max(int(column) - 1, 0), len(code))
+            window = code[max(0, position - 45):min(len(code), position + 45)]
+            keywords = {'new', 'return', 'if', 'else', 'throw', 'out', 'ref', 'in', 'var', 'is', 'as', 'true', 'false', 'null', 'await', 'checked', 'unchecked'}
+            shape = re.sub(r'[A-Za-z_][A-Za-z_0-9]*', lambda token: token.group() if token.group() in keywords else 'ID', window)
+            shape = re.sub(r'\d+(?:\.\d+)?', 'N', shape)
+            contexts.append(f'{source.name}:{number}: conversion expression shape={" ".join(shape.split())[:160]}')
             continue
         relative, line_number, column, member = match.groups()
         source = (project / 'Assets' / relative).resolve()

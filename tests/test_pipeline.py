@@ -254,6 +254,18 @@ class RecoveredSourcePatchTests(unittest.TestCase):
 
 
 class CompilerFixTests(unittest.TestCase):
+    def test_conversion_context_redacts_identifiers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / 'Assets/TileHandler.cs'
+            source.parent.mkdir(parents=True)
+            source.write_text('class TileHandler { void M() { target = (Int3) position; } }\\n')
+            errors = ["Assets/TileHandler.cs(1,53): error CS0030: Cannot convert type 'UnityEngine.Vector2' to 'Pathfinding.Int3'"]
+            contexts = compiler_contexts(tmp, errors)
+            self.assertEqual(len(contexts), 1)
+            self.assertIn('conversion expression shape=', contexts[0])
+            self.assertNotIn('target', contexts[0])
+            self.assertNotIn('position', contexts[0])
+
     def test_event_context_reports_operation_type_without_source_text(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / 'Assets/ZipFile.cs'
