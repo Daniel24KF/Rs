@@ -289,7 +289,7 @@ class CompilerFixTests(unittest.TestCase):
             logs.mkdir()
             source = root / 'Assets/TileHandler.cs'
             source.write_text('class TileHandler { void M() { target = (Pathfinding.Int3) vector; } }\\n')
-            (logs / 'unity.log').write_text("Assets/TileHandler.cs(1,44): error CS0030: Cannot convert type 'UnityEngine.Vector2' to 'Pathfinding.Int3'\\n")
+            (logs / 'unity.log').write_text("Assets/TileHandler.cs(1,44): error CS0030: Cannot convert type 'UnityEngine.Vector2' to 'Pathfinding.Int3'\\n" * 2)
             result = fix(root, logs)
             self.assertEqual(result['changed'], ['Assets/TileHandler.cs:1'])
             self.assertIn('(Pathfinding.Int3)(UnityEngine.Vector3) vector', source.read_text())

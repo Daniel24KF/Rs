@@ -45,7 +45,10 @@ def fix(project, logs):
         if matches:
             file.write_text(text)
             changed.append(f'{relative}:{line_number}')
-    for relative, line_number, column in sorted(vector2_int3):
+    by_line = {}
+    for relative, line_number, column in vector2_int3:
+        by_line.setdefault((relative, line_number), set()).add(column)
+    for (relative, line_number), columns in sorted(by_line.items()):
         file = (project / relative).resolve()
         if not file.is_relative_to(project) or not file.is_file():
             continue
@@ -58,13 +61,18 @@ def fix(project, logs):
         casts = list(re.finditer(r'\(\s*(?:(?:global::)?Pathfinding\s*\.\s*)?Int3\s*\)', mask))
         if not casts:
             continue
-        target = min(casts, key=lambda match: abs(match.start() - (column - 1)))
-        if abs(target.start() - (column - 1)) > 120:
-            continue
-        insertion = target.end()
-        lines[line_number - 1] = line[:insertion] + '(UnityEngine.Vector3)' + line[insertion:]
-        file.write_text(''.join(lines))
-        changed.append(f'{relative}:{line_number}')
+        selected = set()
+        for column in columns:
+            target_index = min(range(len(casts)), key=lambda index: abs(casts[index].start() - (column - 1)))
+            if abs(casts[target_index].start() - (column - 1)) <= 120:
+                selected.add(target_index)
+        for index in sorted(selected, reverse=True):
+            insertion = casts[index].end()
+            line = line[:insertion] + '(UnityEngine.Vector3)' + line[insertion:]
+        if selected:
+            lines[line_number - 1] = line
+            file.write_text(''.join(lines))
+            changed.append(f'{relative}:{line_number}')
     return {'changed': sorted(set(changed)), 'compiler_errors': diagnostics,
             'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors require manual porting.'}
 
