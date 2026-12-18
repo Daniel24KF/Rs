@@ -14,6 +14,7 @@ def fix(project, logs):
     diagnostics = []
     changed = []
     candidates = set()
+    vector2_int3 = set()
     for log in Path(logs).rglob('*'):
         if not log.is_file() or log.suffix.lower() not in ('.log', '.txt'):
             continue
@@ -23,6 +24,9 @@ def fix(project, logs):
             match = re.search(r'(Assets/.*?\.cs)\((\d+),\d+\): error CS0104:', line)
             if match and 'UnityEngine.Object' in line and ('System.Object' in line or "'object'" in line):
                 candidates.add((match[1], int(match[2])))
+            match = re.search(r'(Assets/.*?\.cs)\((\d+),(\d+)\): error CS0030: Cannot convert type [\'\"]UnityEngine\.Vector2[\'\"] to [\'\"]Pathfinding\.Int3[\'\"]', line)
+            if match:
+                vector2_int3.add((match[1], int(match[2]), int(match[3])))
     for relative, line_number in sorted(candidates):
         file = (project / relative).resolve()
         if not file.is_relative_to(project) or not file.is_file():
@@ -41,7 +45,27 @@ def fix(project, logs):
         if matches:
             file.write_text(text)
             changed.append(f'{relative}:{line_number}')
-    return {'changed': changed, 'compiler_errors': diagnostics,
+    for relative, line_number, column in sorted(vector2_int3):
+        file = (project / relative).resolve()
+        if not file.is_relative_to(project) or not file.is_file():
+            continue
+        text = file.read_text()
+        lines = text.splitlines(keepends=True)
+        if line_number < 1 or line_number > len(lines):
+            continue
+        line = lines[line_number - 1]
+        mask = code_mask(line)
+        casts = list(re.finditer(r'\(\s*(?:(?:global::)?Pathfinding\s*\.\s*)?Int3\s*\)', mask))
+        if not casts:
+            continue
+        target = min(casts, key=lambda match: abs(match.start() - (column - 1)))
+        if abs(target.start() - (column - 1)) > 120:
+            continue
+        insertion = target.end()
+        lines[line_number - 1] = line[:insertion] + '(UnityEngine.Vector3)' + line[insertion:]
+        file.write_text(''.join(lines))
+        changed.append(f'{relative}:{line_number}')
+    return {'changed': sorted(set(changed)), 'compiler_errors': diagnostics,
             'note': 'Only known Object static-call ambiguity is auto-fixed. Other errors require manual porting.'}
 
 
