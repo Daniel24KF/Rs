@@ -20,10 +20,12 @@ def patch(project):
                     and not text.startswith('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n')):
                 path.write_text('// RF_USE_OFFICIAL_UNSAFE_ASSEMBLY\n#if false\n' + text + '\n#endif\n', encoding='utf-8')
                 changed.append(path.name)
-    for path in assets.rglob('ZipFile.cs'):
+    for path in assets.rglob('*.cs'):
         text = path.read_text(encoding='utf-8-sig')
         mask = re.sub(r'//[^\n]*|/\*[\s\S]*?\*/|"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'',
                       lambda match: re.sub(r'[^\n]', ' ', match.group()), text)
+        if not re.search(r'\b(?:partial\s+)?class\s+ZipFile\b', mask):
+            continue
         declarations = list(re.finditer(r'\bevent(?P<decl>\s+[^;{}]*?\b(?:SaveProgress|ZipError)\s*;)', mask))
         for match in reversed(declarations):
             start = match.start()
